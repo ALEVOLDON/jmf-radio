@@ -690,7 +690,15 @@ app.get('*', (req, res) => {
   }
 });
 
-app.listen(PORT, async () => {
+process.on('uncaughtException', (err) => {
+  console.error('⚠️ [Server Uncaught Exception]:', err.message);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('⚠️ [Server Unhandled Rejection]:', reason);
+});
+
+const server = app.listen(PORT, async () => {
   console.log(`\n======================================================`);
   console.log(`🚀 [JMF Radio Server] running on http://localhost:${PORT}`);
   console.log(`🎧 Web 3D Interface: http://localhost:${PORT}`);
@@ -698,3 +706,12 @@ app.listen(PORT, async () => {
   console.log(`======================================================\n`);
   await initRadio();
 });
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.warn(`⚠️ Port ${PORT} is already in use by another process. If your launcher or another instance is running, that instance is active.`);
+  } else {
+    console.error('Server error:', err);
+  }
+});
+

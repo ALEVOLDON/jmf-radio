@@ -139,6 +139,7 @@ export class UIController {
 
     this.initHardwareEvents();
     this.initGenreControls();
+    this.initOfflineController();
   }
 
 
@@ -1031,6 +1032,250 @@ export class UIController {
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     return `${mins}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  // ========================================================
+  // 📡 OFFLINE & NGROK STATUS BANNER CONTROLLER
+  // ========================================================
+  initOfflineController() {
+    this.offlineBanner = document.getElementById('offline-banner');
+    this.offlineMiniPill = document.getElementById('offline-mini-pill');
+    this.offlineMiniText = document.getElementById('offline-mini-text');
+    this.btnOfflineRetry = document.getElementById('btn-offline-retry');
+    this.offlineSpinIcon = document.getElementById('offline-spin-icon');
+    this.offlineCountdown = document.getElementById('offline-countdown');
+    this.btnOfflineAmbient = document.getElementById('btn-offline-ambient');
+    this.onlineToast = document.getElementById('online-toast');
+    this.onlineToastText = document.getElementById('online-toast-text');
+    this.btnOfflineLangRu = document.getElementById('btn-offline-lang-ru');
+    this.btnOfflineLangEn = document.getElementById('btn-offline-lang-en');
+
+    this.stationOnAirBadge = document.getElementById('station-on-air-badge');
+    this.stationOnAirText = document.getElementById('station-on-air-text');
+    this.mStationOnAirBadge = document.getElementById('m-station-on-air-badge');
+    this.mStationOnAirText = document.getElementById('m-station-on-air-text');
+
+    this.startOfflineBadge = document.getElementById('start-offline-badge');
+    this.startOfflineBadgeText = document.getElementById('start-offline-badge-text');
+    this.startOverlayDesc = document.getElementById('start-overlay-desc');
+    this.startStreamBtnText = document.getElementById('start-stream-btn-text');
+
+    this.offlineDict = {
+      ru: {
+        statusTag: 'РАДИО НЕ В СЕТИ',
+        tunnelTag: 'NGROK / СЕРВЕР ВЫКЛЮЧЕН',
+        heading: 'ТРАНСЛЯЦИЯ ВРЕМЕННО НЕДОСТУПНА',
+        desc: 'Хост-сервер или ngrok-туннель сейчас выключен. Вы можете осматривать 3D-клуб в режиме ожидания. Система автоматически проверяет подключение.',
+        retryBtn: 'ПЕРЕПОДКЛЮЧИТЬСЯ',
+        timerLabel: 'Повтор через:',
+        ambientBtn: '3D Стендбай',
+        miniPrefix: 'РАДИО НЕ В СЕТИ • ПОВТОР',
+        toast: 'СТАНЦИЯ СНОВА В СЕТИ! СВЯЗЬ ВОССТАНОВЛЕНА',
+        offAir: 'OFF AIR',
+        onAir: 'ON AIR',
+        startOfflineBadge: 'СТАНЦИЯ НЕ В СЕТИ // СТЕНДБАЙ',
+        startOnlineDesc: 'Нажмите "ENTER CLUB", чтобы запустить прямой эфир и погрузиться в атмосферу клуба',
+        startOfflineDesc: 'Трансляция временно оффлайн. Вы можете войти в 3D-клуб в режиме ожидания'
+      },
+      en: {
+        statusTag: 'STATION OFFLINE',
+        tunnelTag: 'NGROK / STREAM DISCONNECTED',
+        heading: 'RADIO BROADCAST UNAVAILABLE',
+        desc: 'The host server or ngrok tunnel is currently offline. You can explore the 3D nightclub in standby mode while we auto-reconnect.',
+        retryBtn: 'RETRY CONNECTION',
+        timerLabel: 'Auto-reconnect in:',
+        ambientBtn: '3D Venue Standby',
+        miniPrefix: 'RADIO OFFLINE • RETRYING',
+        toast: 'STATION BACK ONLINE! CONNECTED',
+        offAir: 'OFF AIR',
+        onAir: 'ON AIR',
+        startOfflineBadge: 'STREAM OFFLINE // STANDBY MODE',
+        startOnlineDesc: 'Click "ENTER CLUB" to activate live audio stream and start the DJ session',
+        startOfflineDesc: 'Broadcast is currently offline. You can enter the 3D nightclub in standby mode'
+      }
+    };
+
+    this.offlineLang = localStorage.getItem('jmf_ui_lang') || 'en';
+    this.isOfflineMinimized = false;
+    this.offlineCountdownSec = 8;
+    this.offlineCountdownInterval = null;
+    this.toastTimer = null;
+
+    // Apply language
+    this.updateOfflineLang(this.offlineLang);
+
+    if (this.btnOfflineLangRu) {
+      this.btnOfflineLangRu.addEventListener('click', () => this.updateOfflineLang('ru'));
+    }
+    if (this.btnOfflineLangEn) {
+      this.btnOfflineLangEn.addEventListener('click', () => this.updateOfflineLang('en'));
+    }
+
+    // Manual Retry Button
+    if (this.btnOfflineRetry) {
+      this.btnOfflineRetry.addEventListener('click', () => this.triggerManualRetry());
+    }
+
+    // 3D Standby / Dismiss Mode
+    if (this.btnOfflineAmbient) {
+      this.btnOfflineAmbient.addEventListener('click', () => {
+        this.isOfflineMinimized = true;
+        if (this.offlineBanner) this.offlineBanner.classList.add('hidden');
+        if (this.offlineMiniPill) this.offlineMiniPill.classList.remove('hidden');
+      });
+    }
+
+    // Mini Pill click: Restore banner
+    if (this.offlineMiniPill) {
+      this.offlineMiniPill.addEventListener('click', () => {
+        this.isOfflineMinimized = false;
+        if (this.offlineMiniPill) this.offlineMiniPill.classList.add('hidden');
+        if (this.offlineBanner) this.offlineBanner.classList.remove('hidden');
+      });
+    }
+
+    // Listen to AudioEngine connection status changes
+    this.audioEngine.onConnectionChange = (isOnline, error) => {
+      this.handleConnectionChange(isOnline, error);
+    };
+
+    // If AudioEngine is already detected as offline on startup
+    if (this.audioEngine.isOnline === false) {
+      this.handleConnectionChange(false);
+    }
+  }
+
+  updateOfflineLang(lang) {
+    this.offlineLang = lang;
+    localStorage.setItem('jmf_ui_lang', lang);
+    const dict = this.offlineDict[lang] || this.offlineDict.en;
+
+    const statusText = document.getElementById('offline-status-text');
+    const tunnelText = document.getElementById('offline-tunnel-text');
+    const heading = document.getElementById('offline-heading');
+    const desc = document.getElementById('offline-desc');
+    const retryText = document.getElementById('offline-retry-text');
+    const timerLabel = document.getElementById('offline-timer-label');
+    const ambientText = document.getElementById('offline-ambient-text');
+
+    if (statusText) statusText.textContent = dict.statusTag;
+    if (tunnelText) tunnelText.textContent = dict.tunnelTag;
+    if (heading) heading.textContent = dict.heading;
+    if (desc) desc.textContent = dict.desc;
+    if (retryText) retryText.textContent = dict.retryBtn;
+    if (timerLabel) timerLabel.textContent = dict.timerLabel;
+    if (ambientText) ambientText.textContent = dict.ambientBtn;
+    if (this.onlineToastText) this.onlineToastText.textContent = dict.toast;
+    if (this.startOfflineBadgeText) this.startOfflineBadgeText.textContent = dict.startOfflineBadge;
+    if (this.startOverlayDesc) {
+      this.startOverlayDesc.textContent = this.audioEngine.isOnline ? dict.startOnlineDesc : dict.startOfflineDesc;
+    }
+
+    if (this.btnOfflineLangRu) this.btnOfflineLangRu.classList.toggle('active', lang === 'ru');
+    if (this.btnOfflineLangEn) this.btnOfflineLangEn.classList.toggle('active', lang === 'en');
+
+    this.updateOfflineCountdownText();
+  }
+
+  updateOfflineCountdownText() {
+    const dict = this.offlineDict[this.offlineLang] || this.offlineDict.en;
+    if (this.offlineCountdown) {
+      this.offlineCountdown.textContent = `${this.offlineCountdownSec}s`;
+    }
+    if (this.offlineMiniText) {
+      this.offlineMiniText.textContent = `${dict.miniPrefix} (${this.offlineCountdownSec}s)`;
+    }
+  }
+
+  startOfflineCountdown() {
+    this.stopOfflineCountdown();
+    this.offlineCountdownSec = 8;
+    this.updateOfflineCountdownText();
+
+    this.offlineCountdownInterval = setInterval(() => {
+      this.offlineCountdownSec--;
+      this.updateOfflineCountdownText();
+      if (this.offlineCountdownSec <= 0) {
+        this.triggerManualRetry();
+      }
+    }, 1000);
+  }
+
+  stopOfflineCountdown() {
+    if (this.offlineCountdownInterval) {
+      clearInterval(this.offlineCountdownInterval);
+      this.offlineCountdownInterval = null;
+    }
+  }
+
+  async triggerManualRetry() {
+    if (this.offlineSpinIcon) this.offlineSpinIcon.classList.add('spinning');
+    this.offlineCountdownSec = 8;
+    this.updateOfflineCountdownText();
+
+    try {
+      const isOnline = await this.audioEngine.checkConnection();
+      if (isOnline) {
+        this.handleConnectionChange(true);
+      }
+    } catch (e) {
+      console.warn('Retry connection error:', e);
+    } finally {
+      setTimeout(() => {
+        if (this.offlineSpinIcon) this.offlineSpinIcon.classList.remove('spinning');
+      }, 600);
+    }
+  }
+
+  handleConnectionChange(isOnline, error = null) {
+    const dict = this.offlineDict[this.offlineLang] || this.offlineDict.en;
+
+    if (!isOnline) {
+      // Station is Offline
+      if (!this.isOfflineMinimized) {
+        if (this.offlineBanner) this.offlineBanner.classList.remove('hidden');
+        if (this.offlineMiniPill) this.offlineMiniPill.classList.add('hidden');
+      } else {
+        if (this.offlineBanner) this.offlineBanner.classList.add('hidden');
+        if (this.offlineMiniPill) this.offlineMiniPill.classList.remove('hidden');
+      }
+
+      // Update Header Badges
+      if (this.stationOnAirBadge) this.stationOnAirBadge.classList.add('is-offline');
+      if (this.stationOnAirText) this.stationOnAirText.textContent = dict.offAir;
+      if (this.mStationOnAirBadge) this.mStationOnAirBadge.classList.add('is-offline');
+      if (this.mStationOnAirText) this.mStationOnAirText.textContent = dict.offAir;
+
+      // Update Start Overlay (if still visible)
+      if (this.startOfflineBadge) this.startOfflineBadge.classList.remove('hidden');
+      if (this.startOverlayDesc) this.startOverlayDesc.textContent = dict.startOfflineDesc;
+
+      this.startOfflineCountdown();
+    } else {
+      // Station is Back Online!
+      this.stopOfflineCountdown();
+      if (this.offlineBanner) this.offlineBanner.classList.add('hidden');
+      if (this.offlineMiniPill) this.offlineMiniPill.classList.add('hidden');
+
+      // Update Header Badges
+      if (this.stationOnAirBadge) this.stationOnAirBadge.classList.remove('is-offline');
+      if (this.stationOnAirText) this.stationOnAirText.textContent = dict.onAir;
+      if (this.mStationOnAirBadge) this.mStationOnAirBadge.classList.remove('is-offline');
+      if (this.mStationOnAirText) this.mStationOnAirText.textContent = dict.onAir;
+
+      // Update Start Overlay
+      if (this.startOfflineBadge) this.startOfflineBadge.classList.add('hidden');
+      if (this.startOverlayDesc) this.startOverlayDesc.textContent = dict.startOnlineDesc;
+
+      // Show Online Toast Notification
+      if (this.onlineToast) {
+        this.onlineToast.classList.remove('hidden');
+        if (this.toastTimer) clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => {
+          if (this.onlineToast) this.onlineToast.classList.add('hidden');
+        }, 4000);
+      }
+    }
   }
 
   async initGenreControls() {

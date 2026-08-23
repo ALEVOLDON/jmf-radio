@@ -46,9 +46,9 @@
     <!-- Top Header Bar -->
     <header class="top-bar">
       <div class="station-brand">
-        <div class="on-air-badge">
-          <span class="live-dot"></span>
-          <span>ON AIR</span>
+        <div class="on-air-badge" id="station-on-air-badge">
+          <span class="live-dot" id="station-on-air-dot"></span>
+          <span id="station-on-air-text">ON AIR</span>
         </div>
         <h1 class="station-title">JMF <span>RADIO</span></h1>
       </div>
@@ -178,6 +178,76 @@
     <div id="transition-banner" class="transition-banner hidden">
       <span class="live-dot pulse-pink"></span>
       <span id="transition-text">DJ MIXING: CROSSFADING TO NEXT TRACK...</span>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- 📡 STATION OFFLINE / NGROK DISCONNECTED CYBERPUNK BANNER -->
+    <!-- ======================================================== -->
+    <div id="offline-banner" class="offline-banner hidden">
+      <div class="offline-banner-inner">
+        <div class="offline-top-row">
+          <div class="offline-status-tag">
+            <span class="offline-pulse-dot"></span>
+            <span id="offline-status-text">STATION OFFLINE</span>
+          </div>
+          <div class="offline-tunnel-tag" id="offline-tunnel-tag">
+            <svg class="ui-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+            <span id="offline-tunnel-text">NGROK / STREAM DISCONNECTED</span>
+          </div>
+          <div class="offline-lang-switcher">
+            <button type="button" class="btn-lang-pill" id="btn-offline-lang-ru" data-lang="ru">RU</button>
+            <button type="button" class="btn-lang-pill active" id="btn-offline-lang-en" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="offline-body-row">
+          <div class="offline-radar-wrap">
+            <div class="offline-radar-ping"></div>
+            <svg class="offline-radar-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ff0055" stroke-width="2">
+              <path d="M1 1l22 22"/>
+              <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/>
+              <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/>
+              <path d="M10.71 5.05A16 16 0 0 1 22.58 9"/>
+              <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/>
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+              <line x1="12" y1="20" x2="12.01" y2="20"/>
+            </svg>
+          </div>
+          <div class="offline-message-wrap">
+            <h4 class="offline-heading" id="offline-heading">RADIO BROADCAST UNAVAILABLE</h4>
+            <p class="offline-description" id="offline-desc">
+              The host server or ngrok tunnel is currently offline. You can explore the 3D nightclub in standby mode while we auto-reconnect.
+            </p>
+          </div>
+        </div>
+
+        <div class="offline-actions-row">
+          <button class="btn-offline-retry" id="btn-offline-retry" title="Check connection now">
+            <svg class="offline-spin-icon" id="offline-spin-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
+            <span id="offline-retry-text">RETRY CONNECTION</span>
+          </button>
+          <div class="offline-timer-chip" id="offline-timer-chip">
+            <span id="offline-timer-label">Auto-reconnect in:</span>
+            <strong id="offline-countdown">8s</strong>
+          </div>
+          <button class="btn-offline-ambient" id="btn-offline-ambient" title="Explore 3D Club in Standby Mode">
+            <svg class="ui-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span id="offline-ambient-text">3D Venue Standby</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mini Floating Offline Pill (Visible when minimized) -->
+    <button id="offline-mini-pill" class="offline-mini-pill hidden" title="Station is offline. Click to open connection status">
+      <span class="offline-pulse-dot"></span>
+      <span id="offline-mini-text">RADIO OFFLINE • RETRYING (8s)</span>
+    </button>
+
+    <!-- Online Restored Toast -->
+    <div id="online-toast" class="online-toast hidden">
+      <span class="online-pulse-dot"></span>
+      <span id="online-toast-text">STATION BACK ONLINE! CONNECTED</span>
     </div>
 
     <!-- ======================================================== -->
@@ -1282,9 +1352,9 @@
   <div class="mobile-menu-drawer hidden" id="mobile-menu-drawer">
     <div class="m-menu-header">
       <div class="m-menu-brand">
-        <div class="on-air-badge">
-          <span class="live-dot"></span>
-          <span>ON AIR</span>
+        <div class="on-air-badge" id="m-station-on-air-badge">
+          <span class="live-dot" id="m-station-on-air-dot"></span>
+          <span id="m-station-on-air-text">ON AIR</span>
         </div>
         <span class="m-menu-title">JMF <span>RADIO</span></span>
       </div>
@@ -1521,9 +1591,13 @@
         <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#00f0ff" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="12" x2="12.01" y1="12" y2="12"/></svg>
       </div>
       <h2>JMF RADIO</h2>
-      <p>Click "ENTER CLUB" to activate live audio stream and start the DJ session</p>
+      <div id="start-offline-badge" class="start-offline-badge hidden">
+        <span class="offline-pulse-dot"></span>
+        <span id="start-offline-badge-text">STREAM OFFLINE // STANDBY MODE</span>
+      </div>
+      <p id="start-overlay-desc">Click "ENTER CLUB" to activate live audio stream and start the DJ session</p>
       <button id="btn-start-stream" class="btn-primary-glow">
-        <span>ENTER CLUB</span>
+        <span id="start-stream-btn-text">ENTER CLUB</span>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
       </button>
     </div>

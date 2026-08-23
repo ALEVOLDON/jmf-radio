@@ -72,3 +72,489 @@
 }
 
 .btn-primary-glow:hover { transform: scale(1.05); }
+
+/* ======================================================== */
+/* 📡 STATION OFFLINE / NGROK DISCONNECTED CYBERPUNK BANNER */
+/* ======================================================== */
+.offline-banner {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 32px);
+  max-width: 560px;
+  z-index: 1050;
+  pointer-events: auto;
+  animation: offlineSlideDown 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+}
+
+.offline-banner.hidden {
+  display: none !important;
+}
+
+@keyframes offlineSlideDown {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -24px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.offline-banner-inner {
+  background: rgba(14, 10, 22, 0.94);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1.5px solid rgba(255, 0, 85, 0.45);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.9), 0 0 30px rgba(255, 0, 85, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  overflow: hidden;
+}
+
+.offline-banner-inner::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, #ff0055 50%, transparent 100%);
+  animation: scanningBeam 2.5s infinite ease-in-out;
+}
+
+@keyframes scanningBeam {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Top Row: Status Badge, Tunnel Tag, Lang Switcher */
+.offline-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.offline-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 0, 85, 0.15);
+  border: 1px solid rgba(255, 0, 85, 0.55);
+  padding: 4px 9px;
+  border-radius: 12px;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #ff0055;
+  box-shadow: 0 0 12px rgba(255, 0, 85, 0.25);
+}
+
+.offline-pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff0055;
+  box-shadow: 0 0 8px #ff0055;
+  animation: offlinePulse 1.2s infinite ease-in-out;
+  flex-shrink: 0;
+}
+
+@keyframes offlinePulse {
+  0% { transform: scale(0.85); opacity: 0.5; box-shadow: 0 0 4px #ff0055; }
+  50% { transform: scale(1.3); opacity: 1; box-shadow: 0 0 12px #ff0055, 0 0 20px rgba(255, 0, 85, 0.6); }
+  100% { transform: scale(0.85); opacity: 0.5; box-shadow: 0 0 4px #ff0055; }
+}
+
+.offline-tunnel-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 153, 0, 0.1);
+  border: 1px solid rgba(255, 153, 0, 0.35);
+  padding: 3px 8px;
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #ffaa33;
+}
+
+.offline-lang-switcher {
+  display: flex;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* Body Row: Icon & Message */
+.offline-body-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.offline-radar-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: rgba(255, 0, 85, 0.08);
+  border: 1px solid rgba(255, 0, 85, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 0 16px rgba(255, 0, 85, 0.15);
+}
+
+.offline-radar-ping {
+  position: absolute;
+  inset: -3px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 0, 85, 0.4);
+  animation: radarPing 2s infinite cubic-bezier(0, 0.2, 0.8, 1);
+  pointer-events: none;
+}
+
+@keyframes radarPing {
+  0% { transform: scale(0.9); opacity: 0.8; }
+  100% { transform: scale(1.3); opacity: 0; }
+}
+
+.offline-radar-icon {
+  animation: radarFlicker 3s infinite ease-in-out;
+}
+
+@keyframes radarFlicker {
+  0%, 100% { opacity: 0.9; }
+  45% { opacity: 0.9; }
+  50% { opacity: 0.4; }
+  55% { opacity: 0.9; }
+}
+
+.offline-message-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.offline-heading {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #ffffff;
+  text-shadow: 0 0 10px rgba(255, 0, 85, 0.4);
+  margin: 0;
+}
+
+.offline-description {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #a6b3c6;
+  margin: 0;
+}
+
+/* Actions Row: Retry, Countdown, Ambient */
+.offline-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.btn-offline-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, #ff0055 0%, #ff5500 100%);
+  border: none;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 0 14px rgba(255, 0, 85, 0.4);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  flex-shrink: 0;
+}
+
+.btn-offline-retry:hover {
+  transform: scale(1.03);
+  box-shadow: 0 0 20px rgba(255, 0, 85, 0.65);
+}
+
+.btn-offline-retry:active {
+  transform: scale(0.97);
+}
+
+.offline-spin-icon {
+  transition: transform 0.3s ease;
+}
+
+.offline-spin-icon.spinning {
+  animation: spinCycle 0.75s infinite linear;
+}
+
+@keyframes spinCycle {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.offline-timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-family: var(--font-body);
+  font-size: 9.5px;
+  color: #8fa0b5;
+}
+
+.offline-timer-chip strong {
+  font-family: var(--font-display);
+  font-size: 10px;
+  color: #ffaa33;
+}
+
+.btn-offline-ambient {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #d0d8e4;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-left: auto;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-offline-ambient:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-color: rgba(0, 240, 255, 0.4);
+}
+
+/* Mini Floating Offline Pill (When dismissed/minimized) */
+.offline-mini-pill {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1040;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(18, 12, 26, 0.95);
+  border: 1px solid rgba(255, 0, 85, 0.5);
+  border-radius: 20px;
+  padding: 5px 14px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 0 0 16px rgba(255, 0, 85, 0.3);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: offlineSlideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s ease;
+  pointer-events: auto;
+}
+
+.offline-mini-pill:hover {
+  background: rgba(26, 16, 38, 0.98);
+  border-color: #ff0055;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.9), 0 0 22px rgba(255, 0, 85, 0.55);
+  transform: translate(-50%, -2px);
+}
+
+.offline-mini-pill.hidden {
+  display: none !important;
+}
+
+/* Online Restored Toast */
+.online-toast {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1060;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(8, 24, 18, 0.96);
+  border: 1.5px solid #00ff88;
+  border-radius: 20px;
+  padding: 7px 18px;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.9), 0 0 25px rgba(0, 255, 136, 0.4);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: onlineToastAnim 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
+}
+
+.online-toast.hidden {
+  display: none !important;
+}
+
+@keyframes onlineToastAnim {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -20px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.online-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #00ff88;
+  box-shadow: 0 0 8px #00ff88;
+  flex-shrink: 0;
+  animation: onlinePulse 1.4s infinite alternate;
+}
+
+@keyframes onlinePulse {
+  0% { opacity: 0.6; transform: scale(0.9); }
+  100% { opacity: 1; transform: scale(1.3); box-shadow: 0 0 12px #00ff88; }
+}
+
+/* Off-Air Badge (Used when header badge switches to offline) */
+.on-air-badge.is-offline {
+  background: rgba(255, 153, 0, 0.12) !important;
+  border-color: rgba(255, 153, 0, 0.5) !important;
+  color: #ffaa33 !important;
+  box-shadow: 0 0 10px rgba(255, 153, 0, 0.25) !important;
+}
+
+.on-air-badge.is-offline .live-dot {
+  background: #ffaa33 !important;
+  box-shadow: 0 0 8px #ffaa33 !important;
+}
+
+/* Responsive adjustments for mobile <= 820px */
+@media (max-width: 820px) {
+  .offline-banner {
+    top: 54px;
+    width: calc(100% - 16px);
+    max-width: 100%;
+  }
+
+  .offline-banner-inner {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .offline-radar-wrap {
+    width: 40px;
+    height: 40px;
+  }
+
+  .offline-radar-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .offline-heading {
+    font-size: 11px;
+  }
+
+  .offline-description {
+    font-size: 9.5px;
+  }
+
+  .offline-actions-row {
+    justify-content: space-between;
+  }
+
+  .btn-offline-retry {
+    padding: 7px 11px;
+    font-size: 8.5px;
+  }
+
+  .offline-timer-chip {
+    padding: 5px 8px;
+    font-size: 8.5px;
+  }
+
+  .btn-offline-ambient {
+    padding: 6px 9px;
+    font-size: 8px;
+    margin-left: 0;
+  }
+
+  .offline-mini-pill {
+    top: 50px;
+    padding: 4px 10px;
+    font-size: 8px;
+  }
+
+  .online-toast {
+    top: 50px;
+    padding: 6px 12px;
+    font-size: 8.5px;
+  }
+}
+
+/* Start Card Offline Indicator */
+.start-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 0, 85, 0.12);
+  border: 1px solid rgba(255, 0, 85, 0.4);
+  border-radius: 12px;
+  padding: 4px 10px;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #ff3366;
+  margin-bottom: 12px;
+}
+
+.start-offline-badge.hidden {
+  display: none !important;
+}
+
+

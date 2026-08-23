@@ -93,7 +93,14 @@ export class AudioEngine {
       B: [null, null, null, null]
     };
 
+    // Connection & Ngrok Health Monitoring
+    this.isOnline = true;
+    this.onConnectionChange = null;
+    this.consecutiveFailures = 0;
+    this.heartbeatTimer = null;
+
     this.setupAudioListeners();
+    this.startHeartbeat();
   }
 
   async initAudioContext() {
@@ -261,8 +268,83 @@ export class AudioEngine {
     this.audioA.addEventListener('ended', () => handleEnded('A'));
     this.audioB.addEventListener('ended', () => handleEnded('B'));
 
-    this.audioA.addEventListener('error', (e) => console.warn('Deck A audio error:', e));
-    this.audioB.addEventListener('error', (e) => console.warn('Deck B audio error:', e));
+    this.audioA.addEventListener('error', (e) => {
+      console.warn('Deck A audio error:', e);
+      this.checkConnection().catch(() => {});
+    });
+    this.audioB.addEventListener('error', (e) => {
+      console.warn('Deck B audio error:', e);
+      this.checkConnection().catch(() => {});
+    });
+  }
+
+  // --- 📡 Connection & Ngrok Health Management ---
+  setConnectionState(isOnline, error = null) {
+    const prev = this.isOnline;
+    this.isOnline = isOnline;
+    if (isOnline) {
+      this.consecutiveFailures = 0;
+    }
+    if (prev !== isOnline || (error && this.consecutiveFailures === 1)) {
+      if (this.onConnectionChange) {
+        this.onConnectionChange(isOnline, error);
+      }
+    }
+  }
+
+  async safeFetch(url, options = {}, timeoutMs = 5000) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timeoutId);
+
+      // Detect ngrok / gateway errors (502, 503, 504) or server dead-ends
+      if (!res.ok && res.status >= 500) {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      this.setConnectionState(true);
+      return res;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      this.consecutiveFailures++;
+      this.setConnectionState(false, err);
+      throw err;
+    }
+  }
+
+  async checkConnection() {
+    try {
+      const res = await this.safeFetch('/api/track', {}, 4000);
+      const data = await res.json();
+      if (data && (data.track || data.totalTracks !== undefined)) {
+        this.setConnectionState(true);
+        if (data.track && (!this.currentTrack || this.currentTrack.id !== data.track.id)) {
+          this.currentTrack = data.track;
+          this.queue = data.queue || [];
+          this.totalTracks = data.totalTracks || 0;
+          this.nextTrack = this.queue[0] || null;
+          if (this.onTrackChange) {
+            this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
+          }
+        }
+        return true;
+      }
+      return true;
+    } catch (err) {
+      this.setConnectionState(false, err);
+      return false;
+    }
+  }
+
+  startHeartbeat() {
+    if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
+    const runHeartbeat = async () => {
+      await this.checkConnection().catch(() => {});
+      const interval = this.isOnline ? 15000 : 7000;
+      this.heartbeatTimer = setTimeout(runHeartbeat, interval);
+    };
+    this.heartbeatTimer = setTimeout(runHeartbeat, 3000);
   }
 
   // --- Real Audio BPM Detection via Peak Interval Analysis ---
@@ -287,7 +369,7 @@ export class AudioEngine {
     // 3. Perform fast Web Audio buffer decoding on first 300KB
     try {
       if (!this.audioContext) return;
-      const res = await fetch(`/api/stream/${track.id}`, { headers: { Range: 'bytes=0-350000' } });
+      const res = await this.safeFetch(`/api/stream/${track.id}`, { headers: { Range: 'bytes=0-350000' } }, 3500);
       const arrayBuf = await res.arrayBuffer();
       const audioBuf = await this.audioContext.decodeAudioData(arrayBuf);
       
@@ -367,7 +449,7 @@ export class AudioEngine {
 
   async fetchInitialData() {
     try {
-      const res = await fetch('/api/track');
+      const res = await this.safeFetch('/api/track');
       const data = await res.json();
       if (data.track) {
         this.currentTrack = data.track;
@@ -387,8 +469,10 @@ export class AudioEngine {
           this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
         }
       }
+      this.setConnectionState(true);
     } catch (err) {
       console.error('Error fetching initial track data:', err);
+      this.setConnectionState(false, err);
     }
   }
 
@@ -689,7 +773,7 @@ export class AudioEngine {
 
     if (!this.nextTrack) {
       try {
-        const res = await fetch('/api/next', { method: 'POST', headers: this.getAuthHeaders() });
+        const res = await this.safeFetch('/api/next', { method: 'POST', headers: this.getAuthHeaders() });
         if (res.status === 403) {
           if (this.onAuthRequired) this.onAuthRequired();
           return;
@@ -753,7 +837,7 @@ export class AudioEngine {
   async setGenre(genreId) {
     this.activeGenre = genreId;
     try {
-      const res = await fetch('/api/genre/select', {
+      const res = await this.safeFetch('/api/genre/select', {
         method: 'POST',
         headers: this.getAuthHeaders(),
         body: JSON.stringify({ genre: genreId })
@@ -779,7 +863,7 @@ export class AudioEngine {
 
   async fetchStatus() {
     try {
-      const res = await fetch('/api/track');
+      const res = await this.safeFetch('/api/track');
       const data = await res.json();
       if (data && data.track) {
         this.currentTrack = data.track;
@@ -797,7 +881,7 @@ export class AudioEngine {
 
   async fetchGenres() {
     try {
-      const res = await fetch('/api/genres');
+      const res = await this.safeFetch('/api/genres');
       return await res.json();
     } catch (e) {
       return { genres: [], activeGenre: 'all' };
@@ -837,7 +921,7 @@ export class AudioEngine {
 
   async skipNext() {
     try {
-      const res = await fetch('/api/next', { method: 'POST', headers: this.getAuthHeaders() });
+      const res = await this.safeFetch('/api/next', { method: 'POST', headers: this.getAuthHeaders() });
       if (res.status === 403) {
         if (this.onAuthRequired) this.onAuthRequired();
         return;
@@ -869,7 +953,7 @@ export class AudioEngine {
 
   async skipPrev() {
     try {
-      const res = await fetch('/api/prev', { method: 'POST', headers: this.getAuthHeaders() });
+      const res = await this.safeFetch('/api/prev', { method: 'POST', headers: this.getAuthHeaders() });
       if (res.status === 403) {
         if (this.onAuthRequired) this.onAuthRequired();
         return;
@@ -958,7 +1042,7 @@ export class AudioEngine {
         this.setFilterSweep('B', 0.5);
 
         // Preload next track on the standby deck
-        fetch('/api/next', { method: 'POST' })
+        this.safeFetch('/api/next', { method: 'POST' })
           .then(r => r.json())
           .then(d => {
             if (d.track) {

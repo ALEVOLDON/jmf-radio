@@ -62,3 +62,13 @@ if (document.readyState === 'loading') {
 } else {
   initApp();
 }
+
+// Register PWA Service Worker for seamless offline shell loading
+if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err) => {
+      console.warn('[SW] Registration note:', err);
+    });
+  });
+}
+
