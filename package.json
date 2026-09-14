@@ -14,7 +14,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.2",
-    "music-metadata": "^7.14.0",
+    "music-metadata": "^11.15.0",
     "three": "^0.170.0"
   },
   "devDependencies": {
