@@ -1,0 +1,23 @@
+# Normalize line endings
+* text=auto
+*.bat text eol=crlf
+
+# GitHub Linguist
+dist/** linguist-generated=true
+scripts/** linguist-vendored
+*.glsl linguist-detectable=true
+*.vert linguist-detectable=true linguist-language=GLSL
+*.frag linguist-detectable=true linguist-language=GLSL
+
+# Binary 3D & media assets
+*.blend binary
+*.fbx binary
+*.glb binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.mp3 binary
+*.wav binary
+*.ogg binary
+*.mp4 binary
