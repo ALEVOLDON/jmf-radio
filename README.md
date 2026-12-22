@@ -17,7 +17,7 @@
 
 <br/>
 
-[**Live Demo**](https://remake-landfall-riches.ngrok-free.dev) • [**Features**](#-key-features) • [**Quick Start**](#-quick-start) • [**Architecture**](#-architecture) • [**Deployment**](#-deployment-options)
+[**Features**](#-key-features) • [**Quick Start**](#-quick-start) • [**Architecture**](#-architecture) • [**Deployment**](#-deployment-options)
 
 </div>
 
