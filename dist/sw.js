@@ -1,14 +1,25 @@
 // JMF Radio PWA Service Worker
-const CACHE_NAME = 'jmf-radio-shell-v1';
+const CACHE_NAME = 'jmf-radio-shell-v2';
+const MAX_CACHE_ENTRIES = 60;
 
 // Assets to cache for instant offline app shell loading
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
-  '/public/manifest.json',
-  '/public/cover.jpg',
-  '/public/cover-placeholder.svg'
+  '/manifest.json',
+  '/cover.jpg',
+  '/cover-placeholder.svg',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
+
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length > maxEntries) {
+    await Promise.all(keys.slice(0, keys.length - maxEntries).map((k) => cache.delete(k)));
+  }
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -32,10 +43,15 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET') return;
 
-  // 1. Never cache live audio streams or mutating API requests
-  if (url.pathname.startsWith('/api/')) {
+  const url = new URL(event.request.url);
+  if (!url.protocol.startsWith('http') || url.origin !== self.location.origin) {
+    return;
+  }
+
+  // 1. Never cache live audio streams, API requests, or large binary 3D models
+  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.glb')) {
     return;
   }
 
@@ -71,9 +87,12 @@ self.addEventListener('fetch', (event) => {
       }
 
       return fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
+        if (networkResponse && networkResponse.status === 200) {
           const responseClone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+          caches.open(CACHE_NAME).then(async (cache) => {
+            await cache.put(event.request, responseClone);
+            await trimCache(CACHE_NAME, MAX_CACHE_ENTRIES);
+          });
         }
         return networkResponse;
       });
