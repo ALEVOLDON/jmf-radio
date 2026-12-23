@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
 [![Vite](https://img.shields.io/badge/Vite-6.x-646CFF.svg?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Three.js](https://img.shields.io/badge/Three.js-r174-black.svg?logo=three.js&logoColor=white)](https://threejs.org/)
+[![Three.js](https://img.shields.io/badge/Three.js-0.170-black.svg?logo=three.js&logoColor=white)](https://threejs.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-v20+-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Blender](https://img.shields.io/badge/Blender-5.2_LTS-E87D0D.svg?logo=blender&logoColor=white)](https://www.blender.org/)
 [![Cloudflare](https://img.shields.io/badge/Cloudflare-Tunnel-F38020.svg?logo=cloudflare&logoColor=white)](https://cloudflare.com/)
@@ -61,7 +61,7 @@
 * **JMF Cocktail Bar & Bartender**: Modeled bartender in vest and bowtie actively shaking cocktail shakers to the music's rhythm.
 * **Sound System**: Double 18-inch subwoofer stacks with bass-reactive physical cone displacement.
 * **Lighting & Rigging**: Parametric quad aluminum trusses with moving-head scanner beam lasers and a faceted chrome mirror disco ball.
-* **8 Camera Director Presets**: `🎧 DJ Focus`, `👀 DJ POV` (1st-person view behind decks), `🕺 Dance Floor`, `🍸 Bar Lounge`, `👑 VIP Lounge`, `🎛️ Decks`, `🛋️ Full Club`, `🛸 Cinema Cam`.
+* **9 Camera Director Presets**: `🎧 DJ Focus`, `👀 DJ POV` (1st-person view behind decks), `🕺 Dance Floor`, `🍸 Bar Lounge`, `👑 VIP Lounge`, `🎛️ Decks`, `🌐 Top 360°` (overhead perimeter flyover), `🛋️ Full Club`, `🛸 Cinema Cam`.
 
 ### 5. 💡 Real-Time Club Lighting & Visual FX Controller
 * **4 Color Palettes**: `🔵 Cyberpunk Neon`, `🌅 Sunset Lo-Fi`, `🟢 Emerald Matrix`, `🟣 Electric Blue`.
@@ -72,7 +72,7 @@
 * **Intensity & Speed Sliders**: Adjust overall brightness (30%–250%) and laser sweep speed (0.3x–3.0x).
 
 ### 6. 📱 Fully Responsive Touch Architecture & PWA
-* **PWA Ready**: Web App Manifest with full offline asset caching and standalone app install support.
+* **PWA Ready**: Web App Manifest (`/manifest.json`), generated app icons (`/icon-192.png`, `/icon-512.png`, `/jmf-radio.ico`), Service Worker (`sw.js` v2 with bounded cache & offline-notice auto-reconnect), and standalone install support.
 * **Mobile Deck Tabs**: Dedicated `[ DECK A ]` | `[ MIXER ]` | `[ DECK B ]` switcher for compact screens.
 * **Landscape Mode**: Automatic 3-column dual-deck hardware view on landscape mobile devices.
 * **Keyboard Shortcuts**: `Spacebar` (Global Play/Pause) and `Escape` (Close all drawers/modals).
@@ -152,7 +152,7 @@ Share your station globally with zero port forwarding, full HTTPS, and complete 
 # Start Cloudflare Tunnel
 cloudflared tunnel --protocol http2 --url http://localhost:3000
 ```
-Use the provided `START_RADIO.bat` and `STOP_RADIO.bat` scripts on Windows for 1-click start/stop.
+Use `start-radio.bat` on Windows for local startup, or run `node broadcast.js` (configurable via `PORT` and `NGROK_DOMAIN` env variables) when broadcasting with an ngrok tunnel.
 
 ### Option 2: Linux Cloud VPS (24/7 Dedicated Radio)
 1. Deploy to an Ubuntu VPS (*Beget, Timeweb, Hetzner, DigitalOcean*).
@@ -202,7 +202,7 @@ Use the provided `START_RADIO.bat` and `STOP_RADIO.bat` scripts on Windows for 1
 ## 🛠️ Tech Stack
 
 * **Frontend**: Vanilla JavaScript (ES Modules), HTML5, Modular CSS3 (`src/styles/_*.css`).
-* **3D Engine**: [Three.js](https://threejs.org/) (r174) with `OrbitControls`, `BufferGeometryUtils` mesh merging, custom shaders, and procedural PBR materials.
+* **3D Engine**: [Three.js](https://threejs.org/) (`^0.170.0`) with `OrbitControls`, `BufferGeometryUtils` mesh merging, frame-rate-independent camera motion, WebGL context-loss handling, and procedural PBR materials.
 * **3D Assets & Modeling**: [Blender 5.2 LTS](https://www.blender.org/) (`bpy` procedural modeling pipeline).
 * **Audio Engine**: Web Audio API (`AudioContext`, `BiquadFilterNode`, `DelayNode`, `GainNode`, `AnalyserNode`).
 * **Backend**: [Node.js](https://nodejs.org/) & [Express](https://expressjs.com/) with HTTP 206 range audio streaming and cover LRU caching.
@@ -213,7 +213,9 @@ Use the provided `START_RADIO.bat` and `STOP_RADIO.bat` scripts on Windows for 1
 
 ## 🔒 Security
 
-* **DJ Authentication**: Mutating endpoints protected via `x-dj-key` / `DJ_PASSWORD` while allowing free public listening.
+* **DJ Authentication**: Mutating endpoints protected via `x-dj-key` / `DJ_PASSWORD` using constant-time comparison (`crypto.timingSafeEqual`) while allowing free public listening.
+* **Hardened HTTP & API Responses**: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `x-powered-by` disabled, narrowed `trust proxy: 1`, `100kb` JSON limit, strict HTTP `Range` validation (`416`), explicit `404` for unknown `/api/*` and `/public/*` routes, and sanitized track payloads (no server filesystem `path` exposure).
+* **XSS Protection**: Dynamic track, queue, and genre metadata is HTML-escaped before DOM rendering.
 * **Zero Inbound Ports**: When using Cloudflare Tunnel, no router ports are opened.
 * **Read-Only Audio Access**: The backend only reads audio files from the designated `MUSIC_DIR` and strictly prevents path traversal.
 * **Client-Side Compute**: 3D rendering and Web Audio DSP run entirely on client GPUs/browsers, ensuring lightweight host CPU usage.
