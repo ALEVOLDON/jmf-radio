@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { getSoftParticleTexture } from './PBRTextures.js';
 
 export const THEMES = {
@@ -137,6 +138,10 @@ export class Lighting {
     this.wallWashBack.position.set(0.0, 6.2, -7.8);
     this.group.add(this.wallWashBack);
 
+    // 8b. Soft Rectangular LED Screen Lights (RectAreaLight)
+    this.rectLights = [];
+    this.createRectAreaLights();
+
     // 9. Strobe Flash Light
     this.strobeLight = new THREE.PointLight(0xffffff, 0, 20, 2);
     this.strobeLight.position.set(0, 7.5, 4.0);
@@ -148,6 +153,37 @@ export class Lighting {
 
     // 11. Floating Atmosphere Dust / Haze Particles
     this.createAtmosphereParticles();
+  }
+
+  createRectAreaLights() {
+    try {
+      RectAreaLightUniformsLib.init();
+      const stageRect = new THREE.RectAreaLight(this.currentTheme.accent, 2.2, 8.0, 3.5);
+      stageRect.position.set(0, 4.4, -7.2);
+      stageRect.lookAt(0, 1.4, 2.0);
+      this.group.add(stageRect);
+
+      const leftRect = new THREE.RectAreaLight(this.currentTheme.primary, 1.8, 9.0, 3.8);
+      leftRect.position.set(-11.3, 5.0, 2.0);
+      leftRect.lookAt(0, 1.5, 2.0);
+      this.group.add(leftRect);
+
+      const rightRect = new THREE.RectAreaLight(this.currentTheme.secondary, 1.8, 9.0, 3.8);
+      rightRect.position.set(11.3, 5.0, 2.0);
+      rightRect.lookAt(0, 1.5, 2.0);
+      this.group.add(rightRect);
+
+      this.rectLights = [stageRect, leftRect, rightRect];
+    } catch (err) {
+      console.warn('[Lighting] RectAreaLight unavailable:', err.message);
+      this.rectLights = [];
+    }
+  }
+
+  setRectLightsEnabled(enabled) {
+    for (const light of this.rectLights) {
+      light.visible = enabled;
+    }
   }
 
   createLaserBeams() {
@@ -186,8 +222,8 @@ export class Lighting {
       }
     `;
 
-    // Open cone expanding away from origin along +Z
-    const beamGeo = new THREE.CylinderGeometry(0.02, 0.62, 16, 20, 1, true);
+    // Open cone expanding away from origin along +Z (subtle refined width)
+    const beamGeo = new THREE.CylinderGeometry(0.015, 0.42, 16, 20, 1, true);
     beamGeo.translate(0, -8, 0);
     beamGeo.rotateX(-Math.PI / 2);
 
@@ -195,7 +231,7 @@ export class Lighting {
       const mat = new THREE.ShaderMaterial({
         uniforms: {
           uColor: { value: new THREE.Color(laserColors[i % laserColors.length]) },
-          uOpacity: { value: 0.45 }
+          uOpacity: { value: 0.28 }
         },
         vertexShader,
         fragmentShader,
@@ -284,6 +320,11 @@ export class Lighting {
     if (this.wallWashLeft) this.wallWashLeft.color.setHex(this.currentTheme.primary);
     if (this.wallWashRight) this.wallWashRight.color.setHex(this.currentTheme.secondary);
     if (this.wallWashBack) this.wallWashBack.color.setHex(this.currentTheme.accent);
+    if (this.rectLights && this.rectLights.length === 3) {
+      this.rectLights[0].color.setHex(this.currentTheme.accent);
+      this.rectLights[1].color.setHex(this.currentTheme.primary);
+      this.rectLights[2].color.setHex(this.currentTheme.secondary);
+    }
     if (this.particles) this.particles.material.color.setHex(this.currentTheme.primary);
   }
 
@@ -314,7 +355,7 @@ export class Lighting {
         beam.rotation.x = Math.PI / 4 + Math.sin(time * 1.8) * 0.22 + wave;
         beam.rotation.y = angleOffset + Math.cos(time * 1.2 + i * 0.4) * 0.15;
         if (beam.material.uniforms && beam.material.uniforms.uOpacity) {
-          beam.material.uniforms.uOpacity.value = (0.28 + bass * 0.36 + beat * 0.26) * mult;
+          beam.material.uniforms.uOpacity.value = (0.16 + bass * 0.22 + beat * 0.16) * mult;
         }
       }
     }

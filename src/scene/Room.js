@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { getEpoxyFloorTextures, getConcreteWallTextures } from './PBRTextures.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -53,19 +54,40 @@ export class Room {
   }
 
   createFloor() {
-    // 1. Polished reflective epoxy nightclub floor (26m x 24m) with procedural PBR maps
+    // 1. Planar floor reflector underneath the scuffed epoxy surface (subtle real-time reflections)
+    this.floorReflector = null;
+    try {
+      const reflectorGeo = new THREE.PlaneGeometry(26, 24);
+      this.floorReflector = new Reflector(reflectorGeo, {
+        clipBias: 0.003,
+        textureWidth: 512,
+        textureHeight: 512,
+        color: 0x555c78,
+        multisample: 0
+      });
+      this.floorReflector.rotation.x = -Math.PI / 2;
+      this.floorReflector.position.y = -0.004;
+      this.group.add(this.floorReflector);
+    } catch (err) {
+      console.warn('[Room] Planar floor reflector unavailable:', err.message);
+      this.floorReflector = null;
+    }
+
+    // 2. Polished reflective epoxy nightclub floor (26m x 24m) with procedural PBR maps
     const floorGeo = new THREE.PlaneGeometry(26, 24);
     const floorPbr = getEpoxyFloorTextures();
-    const floorMat = new THREE.MeshStandardMaterial({
+    this.floorMat = new THREE.MeshStandardMaterial({
       color: 0x16192c,
       roughness: 1.0,
       roughnessMap: floorPbr.roughnessMap,
       bumpMap: floorPbr.bumpMap,
       bumpScale: 0.015,
       metalness: 0.65,
-      envMapIntensity: 1.25
+      envMapIntensity: 1.25,
+      transparent: !!this.floorReflector,
+      opacity: this.floorReflector ? 0.78 : 1.0
     });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.group.add(floor);

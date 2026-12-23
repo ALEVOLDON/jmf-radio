@@ -123,6 +123,13 @@ export class DJScene {
     this.barArea = new BarArea(this.scene);
     this.lighting = new Lighting(this.scene);
 
+    // Graphics Quality Preset ('high' on desktop, 'low' default on mobile/narrow viewports)
+    const savedQuality = typeof localStorage !== 'undefined' ? localStorage.getItem('jmf_quality') : null;
+    this.quality = savedQuality === 'low' || savedQuality === 'high'
+      ? savedQuality
+      : (window.innerWidth <= 820 ? 'low' : 'high');
+    this.setQuality(this.quality);
+
     // Camera preset transition state
     this.activePreset = 'booth';
     this.targetCamPos = new THREE.Vector3().copy(CAMERA_PRESETS.booth.position);
@@ -196,6 +203,41 @@ export class DJScene {
 
   setTheme(themeName) {
     this.lighting.setTheme(themeName);
+  }
+
+  setQuality(level) {
+    const isHigh = level !== 'low';
+    this.quality = isHigh ? 'high' : 'low';
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('jmf_quality', this.quality);
+    }
+
+    const dpr = isHigh ? Math.min(window.devicePixelRatio || 1, 1.5) : 1.0;
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(this.width, this.height);
+
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(this.width, this.height);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.enabled = isHigh;
+    }
+    if (this.room && this.room.floorReflector) {
+      this.room.floorReflector.visible = isHigh;
+    }
+    if (this.room && this.room.floorMat) {
+      const useTransparency = isHigh && !!this.room.floorReflector;
+      this.room.floorMat.transparent = useTransparency;
+      this.room.floorMat.opacity = useTransparency ? 0.78 : 1.0;
+      this.room.floorMat.needsUpdate = true;
+    }
+    if (this.lighting && this.lighting.setRectLightsEnabled) {
+      this.lighting.setRectLightsEnabled(isHigh);
+    }
+    if (this.scene) {
+      this.scene.environmentIntensity = isHigh ? 0.55 : 0.35;
+    }
   }
 
   onResize() {
@@ -280,8 +322,8 @@ export class DJScene {
     try { if (this.barArea) this.barArea.update(safeAnalysis, isPlaying, theme); } catch (e) { console.warn('[DJScene] barArea update error:', e); }
     try { if (this.lighting) this.lighting.update(safeAnalysis); } catch (e) { console.warn('[DJScene] lighting update error:', e); }
 
-    // 3. Render with soft bloom post-processing
-    if (this.composer) {
+    // 3. Render with soft bloom post-processing (High quality) or direct render (Low quality)
+    if (this.composer && this.quality === 'high') {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

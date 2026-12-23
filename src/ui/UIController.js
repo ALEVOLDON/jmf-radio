@@ -553,6 +553,14 @@ export class UIController {
       });
     }
 
+    const toggleQuality = document.getElementById('toggle-quality');
+    if (toggleQuality) {
+      toggleQuality.checked = this.djScene.quality !== 'low';
+      toggleQuality.addEventListener('change', (e) => {
+        this.djScene.setQuality(e.target.checked ? 'high' : 'low');
+      });
+    }
+
     // Sliders: Intensity & Speed
     const sliderIntensity = document.getElementById('slider-light-intensity');
     const valIntensity = document.getElementById('val-light-intensity');
