@@ -14,7 +14,7 @@ import { BarArea } from './BarArea.js';
 
 export const CAMERA_PRESETS = {
   pov: {
-    position: new THREE.Vector3(0, 1.38, -0.65),
+    position: new THREE.Vector3(0, 1.48, -0.95),
     target: new THREE.Vector3(0, 1.15, 6.0)
   },
   booth: {

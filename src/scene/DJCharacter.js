@@ -249,9 +249,9 @@ export class DJCharacter {
   }
 
   createDJAvatar() {
-    // Stylized Cyber / Lo-Fi DJ Character standing behind the booth
+    // Stylized Cyber / Lo-Fi DJ Character standing cleanly behind the booth (table back edge is z = -0.70)
     const djGroup = new THREE.Group();
-    djGroup.position.set(0, 0, -0.4);
+    djGroup.position.set(0, 0, -1.0);
 
     // Materials
     const hoodieMat = new THREE.MeshStandardMaterial({
@@ -378,7 +378,7 @@ export class DJCharacter {
     // 3. HEAD, JAWLINE, SNAPBACK & VISOR
     // ==========================================
     this.djHead = new THREE.Group();
-    this.djHead.position.set(0, 0.82, 0);
+    this.djHead.position.set(0, 0.85, 0);
 
     // Neck
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.16, 16), skinMat);
@@ -455,7 +455,7 @@ export class DJCharacter {
 
     // 4A. Left Arm (Positioned & Angled Directly onto Left Turntable Vinyl at x = -0.9, y = 1.15, z = 0.0)
     this.djLeftArm = new THREE.Group();
-    this.djLeftArm.position.set(-0.34, 0.65, 0.0);
+    this.djLeftArm.position.set(-0.34, 0.65, 0.05);
 
     const shoulderCapL = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), hoodieMat);
     this.djLeftArm.add(shoulderCapL);
@@ -508,7 +508,7 @@ export class DJCharacter {
 
     // 4B. Right Arm (Positioned & Angled Directly over Center Mixer Knobs / Crossfader)
     this.djRightArm = new THREE.Group();
-    this.djRightArm.position.set(0.34, 0.65, 0.0);
+    this.djRightArm.position.set(0.34, 0.65, 0.05);
 
     const shoulderCapR = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), hoodieMat);
     this.djRightArm.add(shoulderCapR);
@@ -584,20 +584,20 @@ export class DJCharacter {
       this.xFader.position.x = THREE.MathUtils.lerp(this.xFader.position.x, targetX, 0.1);
     }
 
-    // 3. DJ Head Bobbing (BPM & Bass dynamic response)
+    // 3. DJ Head Bobbing (anchored above torso collar y=0.79 so head never clips inside body)
     if (this.djHead) {
       const bobFreq = isPlaying ? 5.0 : 1.5;
-      const bobAmount = isPlaying ? (0.08 + bass * 0.12 + beat * 0.15) : 0.02;
-      this.djHead.position.y = 0.82 - Math.abs(Math.sin(time * bobFreq)) * bobAmount;
-      this.djHead.rotation.x = Math.sin(time * bobFreq) * (0.08 + bass * 0.15);
+      const bobAmount = isPlaying ? Math.min(0.055, 0.018 + bass * 0.022 + beat * 0.02) : 0.008;
+      this.djHead.position.y = 0.85 - Math.abs(Math.sin(time * bobFreq)) * bobAmount;
+      this.djHead.rotation.x = Math.sin(time * bobFreq) * (0.06 + bass * 0.10);
       this.djHead.rotation.y = Math.sin(time * 1.5) * 0.1;
     }
 
     // 4. DJ Torso Groove / Body Sway
     if (this.djTorso) {
       const swayFreq = isPlaying ? 2.5 : 0.8;
-      this.djTorso.rotation.z = Math.sin(time * swayFreq) * (0.03 + bass * 0.06);
-      this.djTorso.position.y = 0.9 + Math.cos(time * swayFreq * 2) * (0.01 + bass * 0.03);
+      this.djTorso.rotation.z = Math.sin(time * swayFreq) * (0.025 + bass * 0.045);
+      this.djTorso.position.y = 0.9 + Math.cos(time * swayFreq * 2) * (0.008 + bass * 0.015);
     }
 
     // 5. Realistic DJ Arm Kinematics & Scratching
@@ -681,11 +681,11 @@ export class DJCharacter {
         }
       }
 
-      // Synth Rack VU-Meter bars
+      // Synth Rack VU-Meter bars (rawArray is already normalized to [0..1])
       for (let i = 0; i < this.synthVUs.length; i++) {
         const vu = this.synthVUs[i];
         const freqVal = rawFreq[(i * 3) % rawFreq.length] || 0;
-        vu.scale.y = Math.max(0.1, (freqVal / 255) * 1.6 * (1.0 + bass * 0.5));
+        vu.scale.y = Math.max(0.1, freqVal * 1.6 * (1.0 + bass * 0.5));
       }
 
       // Holographic Cyber Crest rotation
