@@ -69,7 +69,7 @@ export class DJScene {
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // Cap at 1.5x — avoids 4x pixel count on HiDPI
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
@@ -80,7 +80,7 @@ export class DJScene {
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.38;
     roomEnv.dispose();
 
     // Post-processing: half-resolution soft bloom for neon glow & lasers
@@ -93,9 +93,9 @@ export class DJScene {
       const renderPass = new RenderPass(this.scene, this.camera);
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(this.width / 2)), Math.max(1, Math.floor(this.height / 2))),
-        0.42, // strength
-        0.55, // radius
-        0.68  // threshold
+        0.28, // strength — subtle neon halo without blowing out floor/DJ
+        0.40, // radius
+        0.92  // threshold — only true bright emitters bloom
       );
       const outputPass = new OutputPass();
       this.composer.addPass(renderPass);
@@ -229,14 +229,14 @@ export class DJScene {
     if (this.room && this.room.floorMat) {
       const useTransparency = isHigh && !!this.room.floorReflector;
       this.room.floorMat.transparent = useTransparency;
-      this.room.floorMat.opacity = useTransparency ? 0.78 : 1.0;
+      this.room.floorMat.opacity = useTransparency ? 0.86 : 1.0;
       this.room.floorMat.needsUpdate = true;
     }
     if (this.lighting && this.lighting.setRectLightsEnabled) {
       this.lighting.setRectLightsEnabled(isHigh);
     }
     if (this.scene) {
-      this.scene.environmentIntensity = isHigh ? 0.55 : 0.35;
+      this.scene.environmentIntensity = isHigh ? 0.38 : 0.25;
     }
   }
 

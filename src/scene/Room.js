@@ -62,7 +62,7 @@ export class Room {
         clipBias: 0.003,
         textureWidth: 512,
         textureHeight: 512,
-        color: 0x555c78,
+        color: 0x2d3242,
         multisample: 0
       });
       this.floorReflector.rotation.x = -Math.PI / 2;
@@ -77,15 +77,15 @@ export class Room {
     const floorGeo = new THREE.PlaneGeometry(26, 24);
     const floorPbr = getEpoxyFloorTextures();
     this.floorMat = new THREE.MeshStandardMaterial({
-      color: 0x16192c,
+      color: 0x0e101d,
       roughness: 1.0,
       roughnessMap: floorPbr.roughnessMap,
       bumpMap: floorPbr.bumpMap,
       bumpScale: 0.015,
-      metalness: 0.65,
-      envMapIntensity: 1.25,
+      metalness: 0.6,
+      envMapIntensity: 0.72,
       transparent: !!this.floorReflector,
-      opacity: this.floorReflector ? 0.78 : 1.0
+      opacity: this.floorReflector ? 0.86 : 1.0
     });
     const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -93,7 +93,7 @@ export class Room {
     this.group.add(floor);
 
     // 2. Architectural Floor Line Insets (Separating Stage, Dancefloor, and Lounge)
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.65 });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0x00d8ee, transparent: true, opacity: 0.36 });
     this.wallWashNeonMats.push(lineMat);
 
     // Stage border line

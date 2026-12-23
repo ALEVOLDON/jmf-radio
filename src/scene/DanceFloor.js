@@ -29,11 +29,11 @@ export class DanceFloor {
     for (let r = 0; r < floorSize; r++) {
       for (let c = 0; c < floorSize; c++) {
         const mat = new THREE.MeshStandardMaterial({
-          color: 0x11111a,
+          color: 0x0b0c14,
           emissive: 0x00f0ff,
-          emissiveIntensity: 0.2,
-          roughness: 0.2,
-          metalness: 0.8
+          emissiveIntensity: 0.14,
+          roughness: 0.35,
+          metalness: 0.65
         });
 
         const tile = new THREE.Mesh(tileGeo, mat);
@@ -439,8 +439,8 @@ export class DanceFloor {
       const wave = Math.sin(time * 3 + tile.row * 0.8 + tile.col * 0.8);
       
       const intensity = isPlaying
-        ? Math.min(2.5, 0.2 + bass * 1.8 + freqVal * 1.5 + wave * 0.4)
-        : 0.15 + 0.1 * wave;
+        ? Math.max(0.08, Math.min(0.62, 0.14 + bass * 0.28 + freqVal * 0.22 + wave * 0.08))
+        : 0.1 + 0.05 * wave;
 
       tile.mesh.material.emissiveIntensity = intensity;
 

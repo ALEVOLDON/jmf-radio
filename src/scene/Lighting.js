@@ -86,7 +86,7 @@ export class Lighting {
     this.group.add(this.ambientLight);
 
     // 3. Focused Spotlight on DJ Booth (crisp 2K shadow map)
-    this.djSpotlight = new THREE.SpotLight(this.currentTheme.spotlight, 14.0, 22, Math.PI / 4.2, 0.55, 1.5);
+    this.djSpotlight = new THREE.SpotLight(this.currentTheme.spotlight, 6.5, 22, Math.PI / 4.2, 0.55, 1.6);
     this.djSpotlight.position.set(0, 8.5, 1.5);
     this.djSpotlight.target.position.set(0, 1.0, 0);
     this.djSpotlight.castShadow = true;
@@ -99,8 +99,8 @@ export class Lighting {
     this.group.add(this.djSpotlight);
     this.group.add(this.djSpotlight.target);
 
-    // 4. Dynamic Dance Floor Overhead Spotlight
-    this.danceFloorSpot = new THREE.SpotLight(this.currentTheme.secondary, 10.0, 20, Math.PI / 3.4, 0.65, 1.4);
+    // 4. Dynamic Dance Floor Overhead Spotlight (balanced to avoid washing out LED floor)
+    this.danceFloorSpot = new THREE.SpotLight(this.currentTheme.secondary, 3.0, 20, Math.PI / 3.4, 0.7, 1.6);
     this.danceFloorSpot.position.set(0, 8.5, 4.5);
     this.danceFloorSpot.target.position.set(0, 0, 4.5);
     this.group.add(this.danceFloorSpot);
@@ -158,17 +158,17 @@ export class Lighting {
   createRectAreaLights() {
     try {
       RectAreaLightUniformsLib.init();
-      const stageRect = new THREE.RectAreaLight(this.currentTheme.accent, 2.2, 8.0, 3.5);
+      const stageRect = new THREE.RectAreaLight(this.currentTheme.accent, 1.1, 8.0, 3.5);
       stageRect.position.set(0, 4.4, -7.2);
       stageRect.lookAt(0, 1.4, 2.0);
       this.group.add(stageRect);
 
-      const leftRect = new THREE.RectAreaLight(this.currentTheme.primary, 1.8, 9.0, 3.8);
+      const leftRect = new THREE.RectAreaLight(this.currentTheme.primary, 0.85, 9.0, 3.8);
       leftRect.position.set(-11.3, 5.0, 2.0);
       leftRect.lookAt(0, 1.5, 2.0);
       this.group.add(leftRect);
 
-      const rightRect = new THREE.RectAreaLight(this.currentTheme.secondary, 1.8, 9.0, 3.8);
+      const rightRect = new THREE.RectAreaLight(this.currentTheme.secondary, 0.85, 9.0, 3.8);
       rightRect.position.set(11.3, 5.0, 2.0);
       rightRect.lookAt(0, 1.5, 2.0);
       this.group.add(rightRect);
@@ -335,13 +335,13 @@ export class Lighting {
     const time = performance.now() * 0.001 * this.laserSpeed;
     const mult = this.intensityMultiplier;
 
-    // Pulse spotlights with audio
+    // Pulse spotlights with audio (balanced contrast without clipping)
     if (this.djSpotlight) {
-      this.djSpotlight.intensity = (8.0 + bass * 10.0 + beat * 8.0) * mult;
+      this.djSpotlight.intensity = (4.5 + bass * 4.5 + beat * 3.5) * mult;
     }
 
     if (this.danceFloorSpot && this.lasersEnabled) {
-      this.danceFloorSpot.intensity = (5.0 + bass * 8.0 + beat * 8.0) * mult;
+      this.danceFloorSpot.intensity = (2.0 + bass * 2.8 + beat * 2.4) * mult;
       this.danceFloorSpot.position.x = Math.sin(time * 1.5) * 2.5; // Moving club scanner beam
     }
 
