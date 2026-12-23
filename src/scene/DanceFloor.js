@@ -484,42 +484,42 @@ export class DanceFloor {
       d.pelvis.rotation.y = Math.sin(phase * 0.5) * 0.12;
 
       // Style-specific Arm Kinematics
+      // In Three.js right-handed space, negative rotation.x bends a -Y limb forward (+Z) naturally.
       switch (d.style) {
         case 0: // Hands in the air / Rave jump & fist pump
-          d.armL.rotation.x = -Math.PI / 1.35 + Math.sin(phase * 2) * 0.35;
-          d.armR.rotation.x = -Math.PI / 1.35 + Math.cos(phase * 2) * 0.35;
-          d.armL.rotation.z = -0.35 + Math.sin(phase) * 0.2;
-          d.armR.rotation.z = 0.35 - Math.sin(phase) * 0.2;
-          d.elbowL.rotation.x = 0.6 + Math.sin(phase * 2) * 0.3;
-          d.elbowR.rotation.x = 0.6 + Math.cos(phase * 2) * 0.3;
+          d.armL.rotation.x = -2.2 + Math.sin(phase * 2) * 0.25;
+          d.armR.rotation.x = -2.2 + Math.cos(phase * 2) * 0.25;
+          d.armL.rotation.z = -0.28 + Math.sin(phase) * 0.16;
+          d.armR.rotation.z = 0.28 - Math.sin(phase) * 0.16;
+          d.elbowL.rotation.x = -0.45 - Math.abs(Math.sin(phase * 2)) * 0.35;
+          d.elbowR.rotation.x = -0.45 - Math.abs(Math.cos(phase * 2)) * 0.35;
           break;
 
         case 1: // Hip-hop / Techno rhythm bounce
-          d.armL.rotation.x = 0.2 + Math.sin(phase) * 0.6;
-          d.armR.rotation.x = 0.2 - Math.sin(phase) * 0.6;
-          d.armL.rotation.y = 0.3 + Math.cos(phase * 0.2);
-          d.armR.rotation.y = -0.3 - Math.cos(phase * 0.2);
-          d.elbowL.rotation.x = 1.1 + Math.cos(phase * 2) * 0.25;
-          d.elbowR.rotation.x = 1.1 + Math.sin(phase * 2) * 0.25;
+          d.armL.rotation.x = -0.25 + Math.sin(phase) * 0.45;
+          d.armR.rotation.x = -0.25 - Math.sin(phase) * 0.45;
+          d.armL.rotation.y = 0.15;
+          d.armR.rotation.y = -0.15;
+          d.elbowL.rotation.x = -0.95 - Math.abs(Math.cos(phase * 2)) * 0.3;
+          d.elbowR.rotation.x = -0.95 - Math.abs(Math.sin(phase * 2)) * 0.3;
           break;
 
         case 2: // Side-to-side wave & point towards DJ booth
-          d.armL.rotation.z = -0.7 + Math.sin(phase) * 0.35;
-          d.armR.rotation.x = -Math.PI / 2.2 + Math.sin(phase * 2) * 0.3;
-          d.armR.rotation.y = -0.3;
-          d.elbowL.rotation.x = 0.4 + Math.sin(phase) * 0.3;
-          d.elbowR.rotation.x = 0.5 + Math.cos(phase * 2) * 0.2;
-          d.group.rotation.y += Math.sin(phase * 0.5) * 0.004;
+          d.armL.rotation.x = -0.35;
+          d.armL.rotation.z = -0.55 + Math.sin(phase) * 0.25;
+          d.armR.rotation.x = -1.35 + Math.sin(phase * 2) * 0.25;
+          d.armR.rotation.y = -0.2;
+          d.elbowL.rotation.x = -0.5 - Math.abs(Math.sin(phase)) * 0.35;
+          d.elbowR.rotation.x = -0.4 - Math.abs(Math.cos(phase * 2)) * 0.25;
           break;
 
         case 3: // Upbeat shuffle / electronic groove
-          d.armL.rotation.x = -0.35 + Math.cos(phase * 2) * 0.45;
-          d.armR.rotation.x = -0.35 + Math.sin(phase * 2) * 0.45;
-          d.armL.rotation.z = -0.25;
-          d.armR.rotation.z = 0.25;
-          d.elbowL.rotation.x = 0.9 + Math.sin(phase * 2) * 0.3;
-          d.elbowR.rotation.x = 0.9 + Math.cos(phase * 2) * 0.3;
-          d.group.position.x += Math.sin(phase * 0.5) * 0.002;
+          d.armL.rotation.x = -0.45 + Math.cos(phase * 2) * 0.35;
+          d.armR.rotation.x = -0.45 + Math.sin(phase * 2) * 0.35;
+          d.armL.rotation.z = -0.22;
+          d.armR.rotation.z = 0.22;
+          d.elbowL.rotation.x = -0.85 - Math.abs(Math.sin(phase * 2)) * 0.3;
+          d.elbowR.rotation.x = -0.85 - Math.abs(Math.cos(phase * 2)) * 0.3;
           break;
       }
     }

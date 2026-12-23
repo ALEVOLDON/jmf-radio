@@ -335,64 +335,48 @@ export class BarArea {
 
     torso.add(headGroup);
 
-    // Left & Right Articulated Arms holding Cocktail Shaker
-    const armL = new THREE.Group();
-    armL.position.set(-0.3, 0.62, 0);
+    // Left & Right Properly Hierarchical Articulated Arms holding Cocktail Shaker
+    const buildBartenderArm = (isLeft) => {
+      const side = isLeft ? -1 : 1;
+      const arm = new THREE.Group();
+      arm.position.set(side * 0.28, 0.62, 0.02);
 
-    const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), shirtMat);
-    armL.add(shoulderL);
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), shirtMat);
+      arm.add(shoulder);
 
-    const upperArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.28, 12), shirtMat);
-    upperArmL.position.set(0.08, -0.12, 0.1);
-    upperArmL.rotation.set(Math.PI / 4, 0, -Math.PI / 6);
-    armL.add(upperArmL);
+      const upperGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.28, 12);
+      upperGeo.translate(0, -0.14, 0);
+      const upperArm = new THREE.Mesh(upperGeo, shirtMat);
+      arm.add(upperArm);
 
-    const elbowL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), skinMat);
-    elbowL.position.set(0.14, -0.22, 0.18);
-    armL.add(elbowL);
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.28, 0);
+      elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), skinMat));
 
-    const foreArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.042, 0.25, 12), skinMat);
-    foreArmL.position.set(0.2, -0.16, 0.26);
-    foreArmL.rotation.set(-Math.PI / 4, 0, -Math.PI / 4);
-    armL.add(foreArmL);
+      const foreGeo = new THREE.CylinderGeometry(0.05, 0.042, 0.26, 12);
+      foreGeo.translate(0, -0.13, 0);
+      elbow.add(new THREE.Mesh(foreGeo, skinMat));
 
-    // Hand gripping base of shaker
-    const handL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.08), skinMat);
-    handL.position.set(0.24, -0.12, 0.32);
-    armL.add(handL);
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.08), skinMat);
+      hand.position.set(0, -0.27, 0);
+      elbow.add(hand);
 
-    torso.add(armL);
+      // Reach forward & inward so both hands meet the cocktail shaker sides
+      arm.rotation.set(-0.55, 0, side * 0.05);
+      elbow.rotation.set(-1.20, 0, -side * 0.92);
+      arm.add(elbow);
+      torso.add(arm);
+      return { arm, elbow };
+    };
 
-    const armR = new THREE.Group();
-    armR.position.set(0.3, 0.62, 0);
+    const btArmL = buildBartenderArm(true);
+    const btArmR = buildBartenderArm(false);
+    const armL = btArmL.arm;
+    const armR = btArmR.arm;
 
-    const shoulderR = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), shirtMat);
-    armR.add(shoulderR);
-
-    const upperArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.28, 12), shirtMat);
-    upperArmR.position.set(-0.08, -0.12, 0.1);
-    upperArmR.rotation.set(Math.PI / 4, 0, Math.PI / 6);
-    armR.add(upperArmR);
-
-    const elbowR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), skinMat);
-    elbowR.position.set(-0.14, -0.22, 0.18);
-    armR.add(elbowR);
-
-    const foreArmR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.042, 0.25, 12), skinMat);
-    foreArmR.position.set(-0.2, -0.16, 0.26);
-    foreArmR.rotation.set(-Math.PI / 4, 0, Math.PI / 4);
-    armR.add(foreArmR);
-
-    // Hand gripping top cap of shaker
-    const handR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.08), skinMat);
-    handR.position.set(-0.24, -0.1, 0.32);
-    armR.add(handR);
-
-    torso.add(armR);
-
-    // Stainless Steel Cocktail Shaker
+    // Stainless Steel Cocktail Shaker (positioned directly between the bartender's hands)
     const shakerGroup = new THREE.Group();
-    shakerGroup.position.set(0, 0.52, 0.32);
+    shakerGroup.position.set(0, 0.45, 0.38);
     
     const shakerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 0.24, 16), shakerMat);
     const shakerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.08, 16), shakerMat);
@@ -410,7 +394,9 @@ export class BarArea {
       head: headGroup,
       shaker: shakerGroup,
       armL,
-      armR
+      armR,
+      elbowL: btArmL.elbow,
+      elbowR: btArmR.elbow
     };
   }
 
@@ -422,14 +408,17 @@ export class BarArea {
     // 1. Bartender shaking cocktail to the rhythm
     if (this.bartender) {
       const shakeSpeed = isPlaying ? 8.0 : 2.0;
-      const shakeAmount = isPlaying ? (0.08 + bass * 0.12) : 0.02;
+      const shakeWave = Math.sin(time * shakeSpeed);
+      const shakeAmp = isPlaying ? 0.06 + bass * 0.04 : 0.015;
 
-      this.bartender.shaker.position.y = 0.52 + Math.sin(time * shakeSpeed) * shakeAmount;
-      this.bartender.shaker.rotation.z = Math.PI / 8 + Math.cos(time * shakeSpeed) * 0.3;
-      
-      // Arms follow shaker
-      this.bartender.armL.position.y = 0.6 + Math.sin(time * shakeSpeed) * (shakeAmount * 0.5);
-      this.bartender.armR.position.y = 0.6 + Math.sin(time * shakeSpeed) * (shakeAmount * 0.5);
+      this.bartender.shaker.position.y = 0.45 + shakeWave * shakeAmp;
+      this.bartender.shaker.rotation.z = Math.PI / 10 + Math.cos(time * shakeSpeed) * 0.22;
+
+      // Pivot arms cleanly in sync with the shaker between both hands
+      this.bartender.armL.rotation.x = -0.55 - shakeWave * (isPlaying ? 0.12 : 0.04);
+      this.bartender.armR.rotation.x = -0.55 - shakeWave * (isPlaying ? 0.12 : 0.04);
+      this.bartender.elbowL.rotation.x = -1.20 - shakeWave * (isPlaying ? 0.12 : 0.03);
+      this.bartender.elbowR.rotation.x = -1.20 - shakeWave * (isPlaying ? 0.12 : 0.03);
 
       // Head bobs in rhythm
       this.bartender.head.rotation.x = Math.sin(time * 4) * (0.08 + bass * 0.1);

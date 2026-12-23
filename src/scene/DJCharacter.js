@@ -453,107 +453,96 @@ export class DJCharacter {
     // ==========================================
     const gloveMat = new THREE.MeshStandardMaterial({ color: 0x111218, roughness: 0.3, metalness: 0.8 });
 
-    // 4A. Left Arm (Positioned & Angled Directly onto Left Turntable Vinyl at x = -0.9, y = 1.15, z = 0.0)
+    // 4A. Left Arm — proper hierarchical joint chain (shoulder -> bicep -> elbow -> forearm -> hand)
+    // In Three.js: Rx(-angle) swings a -Y bone forward (+Z); Rz(-angle) swings -Y outward left (-X).
     this.djLeftArm = new THREE.Group();
-    this.djLeftArm.position.set(-0.34, 0.65, 0.05);
+    this.djLeftArm.position.set(-0.36, 0.65, 0.04);
 
     const shoulderCapL = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), hoodieMat);
     this.djLeftArm.add(shoulderCapL);
 
-    // Bicep (Upper arm angled forward and left)
-    const bicepGeoL = new THREE.CylinderGeometry(0.075, 0.065, 0.32, 14);
-    bicepGeoL.translate(0, -0.16, 0);
+    const bicepGeoL = new THREE.CylinderGeometry(0.075, 0.065, 0.34, 14);
+    bicepGeoL.translate(0, -0.17, 0);
     const bicepL = new THREE.Mesh(bicepGeoL, hoodieMat);
-    bicepL.rotation.set(0.65, 0, 0.45);
     this.djLeftArm.add(bicepL);
 
-    // Elbow Joint
     this.djLeftElbow = new THREE.Group();
-    this.djLeftElbow.position.set(-0.14, -0.25, 0.18);
+    this.djLeftElbow.position.set(0, -0.34, 0);
 
-    const elbowBallL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), skinMat);
+    const elbowBallL = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 12), skinMat);
     this.djLeftElbow.add(elbowBallL);
 
-    // Forearm (Reaching down-forward to the vinyl)
-    const foreGeoL = new THREE.CylinderGeometry(0.06, 0.05, 0.32, 14);
-    foreGeoL.translate(0, -0.16, 0);
+    const foreGeoL = new THREE.CylinderGeometry(0.06, 0.05, 0.34, 14);
+    foreGeoL.translate(0, -0.17, 0);
     const foreL = new THREE.Mesh(foreGeoL, skinMat);
-    foreL.rotation.set(0.75, 0, 0.2);
     this.djLeftElbow.add(foreL);
 
-    // Glowing DJ Wristband
     const djWristbandL = new THREE.Mesh(
-      new THREE.TorusGeometry(0.055, 0.015, 8, 16),
+      new THREE.TorusGeometry(0.055, 0.014, 8, 16),
       new THREE.MeshBasicMaterial({ color: 0x00f0ff })
     );
-    djWristbandL.position.set(-0.06, -0.27, 0.23);
-    djWristbandL.rotation.x = Math.PI / 3;
+    djWristbandL.position.set(0, -0.31, 0);
+    djWristbandL.rotation.x = Math.PI / 2;
     this.djLeftElbow.add(djWristbandL);
 
-    // DJ Cyber Glove & Palm resting flat on vinyl
     const handL = new THREE.Group();
-    handL.position.set(-0.08, -0.29, 0.26);
-
-    const palmL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.12), gloveMat);
-    palmL.rotation.set(0.1, 0.3, 0);
-    const thumbL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.05), gloveMat);
-    thumbL.position.set(0.055, -0.01, 0.02);
-    const fingersL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.05), gloveMat);
-    fingersL.position.set(0, -0.005, 0.07);
-    handL.add(palmL, thumbL, fingersL);
+    handL.position.set(0, -0.35, 0);
+    const palmL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.035, 0.11), gloveMat);
+    palmL.rotation.x = Math.PI / 2;
+    const thumbL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.045), gloveMat);
+    thumbL.position.set(0.05, 0.0, 0.025);
+    handL.add(palmL, thumbL);
     this.djLeftElbow.add(handL);
 
+    // Base resting pose reaching forward toward left turntable
+    this.djLeftArm.rotation.set(-0.55, 0, -0.22);
+    this.djLeftElbow.rotation.set(-0.95, 0, -0.12);
     this.djLeftArm.add(this.djLeftElbow);
     this.djTorso.add(this.djLeftArm);
 
-    // 4B. Right Arm (Positioned & Angled Directly over Center Mixer Knobs / Crossfader)
+    // 4B. Right Arm — proper hierarchical joint chain reaching toward center mixer
     this.djRightArm = new THREE.Group();
-    this.djRightArm.position.set(0.34, 0.65, 0.05);
+    this.djRightArm.position.set(0.36, 0.65, 0.04);
 
     const shoulderCapR = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), hoodieMat);
     this.djRightArm.add(shoulderCapR);
 
-    // Bicep (Upper arm angled forward and towards center)
-    const bicepGeoR = new THREE.CylinderGeometry(0.075, 0.065, 0.32, 14);
-    bicepGeoR.translate(0, -0.16, 0);
+    const bicepGeoR = new THREE.CylinderGeometry(0.075, 0.065, 0.34, 14);
+    bicepGeoR.translate(0, -0.17, 0);
     const bicepR = new THREE.Mesh(bicepGeoR, hoodieMat);
-    bicepR.rotation.set(0.65, 0, -0.4);
     this.djRightArm.add(bicepR);
 
-    // Elbow Joint
     this.djRightElbow = new THREE.Group();
-    this.djRightElbow.position.set(0.12, -0.25, 0.18);
+    this.djRightElbow.position.set(0, -0.34, 0);
 
-    const elbowBallR = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), skinMat);
+    const elbowBallR = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 12), skinMat);
     this.djRightElbow.add(elbowBallR);
 
-    // Forearm (Reaching down-center to the mixer)
-    const foreGeoR = new THREE.CylinderGeometry(0.06, 0.05, 0.32, 14);
-    foreGeoR.translate(0, -0.16, 0);
+    const foreGeoR = new THREE.CylinderGeometry(0.06, 0.05, 0.34, 14);
+    foreGeoR.translate(0, -0.17, 0);
     const foreR = new THREE.Mesh(foreGeoR, skinMat);
-    foreR.rotation.set(0.75, 0, -0.25);
     this.djRightElbow.add(foreR);
 
-    // Glowing DJ Wristband
     const djWristbandR = new THREE.Mesh(
-      new THREE.TorusGeometry(0.055, 0.015, 8, 16),
+      new THREE.TorusGeometry(0.055, 0.014, 8, 16),
       new THREE.MeshBasicMaterial({ color: 0xff007f })
     );
-    djWristbandR.position.set(0.06, -0.27, 0.23);
-    djWristbandR.rotation.x = Math.PI / 3;
+    djWristbandR.position.set(0, -0.31, 0);
+    djWristbandR.rotation.x = Math.PI / 2;
     this.djRightElbow.add(djWristbandR);
 
-    // DJ Right Hand (Curved fingers tweaking EQ knobs / faders)
     const handR = new THREE.Group();
-    handR.position.set(0.07, -0.29, 0.26);
-
-    const palmR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.1), gloveMat);
-    palmR.rotation.set(0.1, -0.2, 0);
-    const fingersR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.06), gloveMat);
-    fingersR.position.set(0, -0.015, 0.06);
-    handR.add(palmR, fingersR);
+    handR.position.set(0, -0.35, 0);
+    const palmR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.035, 0.11), gloveMat);
+    palmR.rotation.x = Math.PI / 2;
+    const thumbR = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.045), gloveMat);
+    thumbR.position.set(-0.05, 0.0, 0.025);
+    handR.add(palmR, thumbR);
     this.djRightElbow.add(handR);
 
+    // Base resting pose reaching forward-inward toward center mixer
+    this.djRightArm.rotation.set(-0.58, 0, 0.12);
+    this.djRightElbow.rotation.set(-0.98, 0, -0.18);
     this.djRightArm.add(this.djRightElbow);
     this.djTorso.add(this.djRightArm);
 
@@ -600,30 +589,30 @@ export class DJCharacter {
       this.djTorso.position.y = 0.9 + Math.cos(time * swayFreq * 2) * (0.008 + bass * 0.015);
     }
 
-    // 5. Realistic DJ Arm Kinematics & Scratching
+    // 5. Realistic DJ Arm Kinematics & Scratching (anchored joints — never detach elbow)
     if (this.djLeftArm && isPlaying) {
-      // Left Arm: Smooth vinyl scratch scrubbing on platter
       const scratchOsc = Math.sin(time * 7.5);
-      this.djLeftArm.rotation.z = Math.sin(time * 2.5) * 0.06;
-      this.djLeftArm.rotation.x = Math.sin(time * 3.5) * 0.05;
+      this.djLeftArm.rotation.x = -0.55 + Math.sin(time * 3.2) * (0.06 + bass * 0.05);
+      this.djLeftArm.rotation.z = -0.22 + Math.sin(time * 2.5) * 0.05;
       if (this.djLeftElbow) {
-        this.djLeftElbow.rotation.z = scratchOsc * 0.12;
-        this.djLeftElbow.position.z = 0.18 + scratchOsc * 0.04;
+        this.djLeftElbow.rotation.x = -0.95 + scratchOsc * 0.08;
+        this.djLeftElbow.rotation.z = -0.12 + scratchOsc * 0.08;
       }
     }
 
     if (this.djRightArm && isPlaying) {
       if (audioAnalysis && audioAnalysis.isCrossfading) {
-        // Hand directly guiding crossfader
         const faderPos = (audioAnalysis.crossfadeProgress || 0.5) - 0.5;
-        this.djRightArm.rotation.y = -0.15 + faderPos * 0.3;
-        this.djRightArm.rotation.x = Math.sin(time * 6.0) * 0.08;
-      } else {
-        // Rhythmic EQ tweaking & filter sweep
-        this.djRightArm.rotation.x = Math.sin(time * 3.0) * (0.08 + bass * 0.1);
-        this.djRightArm.rotation.y = Math.cos(time * 2.2) * 0.1;
+        this.djRightArm.rotation.x = -0.60 + Math.sin(time * 5.0) * 0.05;
+        this.djRightArm.rotation.z = 0.12 - faderPos * 0.18;
         if (this.djRightElbow) {
-          this.djRightElbow.rotation.x = Math.sin(time * 4.0) * 0.1;
+          this.djRightElbow.rotation.x = -0.95;
+        }
+      } else {
+        this.djRightArm.rotation.x = -0.58 + Math.sin(time * 3.0) * (0.06 + bass * 0.06);
+        this.djRightArm.rotation.z = 0.12 + Math.cos(time * 2.2) * 0.06;
+        if (this.djRightElbow) {
+          this.djRightElbow.rotation.x = -0.98 + Math.sin(time * 4.0) * 0.10;
         }
       }
     }
