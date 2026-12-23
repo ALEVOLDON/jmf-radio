@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSoftParticleTexture } from './PBRTextures.js';
 
 export const THEMES = {
   cyber: {
@@ -71,67 +72,69 @@ export class Lighting {
   }
 
   init() {
-    // 1. Dual-Tone Hemisphere Ambient Light (Eliminates dead black shadows across all surfaces)
+    // 1. Moody Dual-Tone Hemisphere Ambient Light (Preserves deep nightclub shadows & contrast)
     this.hemiLight = new THREE.HemisphereLight(
       this.currentTheme.sky || 0x00d2ff,
       this.currentTheme.ground || 0x7928ca,
-      2.4
+      0.65
     );
     this.group.add(this.hemiLight);
 
-    // 2. Ambient Lighting Fill
-    this.ambientLight = new THREE.AmbientLight(this.currentTheme.ambient, 2.6);
+    // 2. Subtle Ambient Fill
+    this.ambientLight = new THREE.AmbientLight(this.currentTheme.ambient, 0.35);
     this.group.add(this.ambientLight);
 
-    // 3. Focused Spotlight on DJ Booth
-    this.djSpotlight = new THREE.SpotLight(this.currentTheme.spotlight, 7.0, 18, Math.PI / 3.5, 0.4, 1.4);
-    this.djSpotlight.position.set(0, 8.5, 1.2);
+    // 3. Focused Spotlight on DJ Booth (crisp 2K shadow map)
+    this.djSpotlight = new THREE.SpotLight(this.currentTheme.spotlight, 14.0, 22, Math.PI / 4.2, 0.55, 1.5);
+    this.djSpotlight.position.set(0, 8.5, 1.5);
     this.djSpotlight.target.position.set(0, 1.0, 0);
     this.djSpotlight.castShadow = true;
-    this.djSpotlight.shadow.mapSize.width = 1024;
-    this.djSpotlight.shadow.mapSize.height = 1024;
+    this.djSpotlight.shadow.mapSize.width = 2048;
+    this.djSpotlight.shadow.mapSize.height = 2048;
     this.djSpotlight.shadow.camera.near = 1.0;
-    this.djSpotlight.shadow.camera.far = 18;
+    this.djSpotlight.shadow.camera.far = 20;
+    this.djSpotlight.shadow.bias = -0.0005;
+    this.djSpotlight.shadow.normalBias = 0.025;
     this.group.add(this.djSpotlight);
     this.group.add(this.djSpotlight.target);
 
     // 4. Dynamic Dance Floor Overhead Spotlight
-    this.danceFloorSpot = new THREE.SpotLight(this.currentTheme.secondary, 6.0, 18, Math.PI / 3, 0.5, 1.2);
+    this.danceFloorSpot = new THREE.SpotLight(this.currentTheme.secondary, 10.0, 20, Math.PI / 3.4, 0.65, 1.4);
     this.danceFloorSpot.position.set(0, 8.5, 4.5);
     this.danceFloorSpot.target.position.set(0, 0, 4.5);
     this.group.add(this.danceFloorSpot);
     this.group.add(this.danceFloorSpot.target);
 
     // 5. Bar Counter Overhead Light
-    this.barLight = new THREE.PointLight(this.currentTheme.secondary, 4.5, 12, 2);
+    this.barLight = new THREE.PointLight(this.currentTheme.secondary, 3.8, 12, 2);
     this.barLight.position.set(6.8, 4.2, 3.5);
     this.group.add(this.barLight);
 
     // 6. VIP Lounge Light
-    this.vipLight = new THREE.PointLight(this.currentTheme.accent, 4.0, 12, 2);
+    this.vipLight = new THREE.PointLight(this.currentTheme.accent, 3.5, 12, 2);
     this.vipLight.position.set(-7.5, 4.0, 3.5);
     this.group.add(this.vipLight);
 
-    // 7. Left & Right Fill Point Lights
-    this.leftFillPoint = new THREE.PointLight(this.currentTheme.primary, 4.5, 14, 2);
+    // 7. Left & Right Rim Fill Point Lights
+    this.leftFillPoint = new THREE.PointLight(this.currentTheme.primary, 5.0, 15, 2);
     this.leftFillPoint.position.set(-4.5, 4.0, -1.5);
     this.group.add(this.leftFillPoint);
 
-    this.rightFillPoint = new THREE.PointLight(this.currentTheme.secondary, 4.5, 14, 2);
+    this.rightFillPoint = new THREE.PointLight(this.currentTheme.secondary, 5.0, 15, 2);
     this.rightFillPoint.position.set(4.5, 4.0, -1.5);
     this.group.add(this.rightFillPoint);
 
-    // 8. Architectural Wall-Wash Uplights (Gives depth and illuminates club walls)
-    this.wallWashLeft = new THREE.PointLight(this.currentTheme.primary, 5.5, 18, 2);
-    this.wallWashLeft.position.set(-11.0, 5.2, 2.0);
+    // 8. Architectural Wall-Wash Uplights (Subtle colored grazing pools on raw concrete)
+    this.wallWashLeft = new THREE.PointLight(this.currentTheme.primary, 4.5, 18, 2);
+    this.wallWashLeft.position.set(-10.8, 4.8, 2.0);
     this.group.add(this.wallWashLeft);
 
-    this.wallWashRight = new THREE.PointLight(this.currentTheme.secondary, 5.5, 18, 2);
-    this.wallWashRight.position.set(11.0, 5.2, 2.0);
+    this.wallWashRight = new THREE.PointLight(this.currentTheme.secondary, 4.5, 18, 2);
+    this.wallWashRight.position.set(10.8, 4.8, 2.0);
     this.group.add(this.wallWashRight);
 
-    this.wallWashBack = new THREE.PointLight(this.currentTheme.accent, 6.0, 16, 2);
-    this.wallWashBack.position.set(0.0, 6.8, -8.5);
+    this.wallWashBack = new THREE.PointLight(this.currentTheme.accent, 6.5, 16, 2);
+    this.wallWashBack.position.set(0.0, 6.2, -7.8);
     this.group.add(this.wallWashBack);
 
     // 9. Strobe Flash Light
@@ -152,20 +155,55 @@ export class Lighting {
     this.laserGroup.position.set(0, 7.5, -2.0);
 
     const laserColors = [0x00f0ff, 0xff007f, 0x00ff88, 0x9d4edd, 0xff0055, 0x00f0ff];
-    const laserMatTemplate = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending
-    });
 
-    const beamGeo = new THREE.CylinderGeometry(0.015, 0.06, 18, 8);
-    beamGeo.translate(0, 9, 0);
-    beamGeo.rotateX(Math.PI / 2);
+    // Volumetric cone shader: soft Fresnel edge falloff + smooth axial fade from fixture to far end
+    const vertexShader = `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `;
+
+    const fragmentShader = `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float dist = 1.0 - vUv.y;
+        float axial = smoothstep(0.0, 0.08, dist) * pow(1.0 - dist, 1.5);
+        float edge = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 2.2);
+        float core = pow(edge, 3.0) * 0.55;
+        float alpha = (edge * 0.6 + core) * axial * uOpacity;
+        gl_FragColor = vec4(uColor * (1.2 + core), alpha);
+      }
+    `;
+
+    // Open cone expanding away from origin along +Z
+    const beamGeo = new THREE.CylinderGeometry(0.02, 0.62, 16, 20, 1, true);
+    beamGeo.translate(0, -8, 0);
+    beamGeo.rotateX(-Math.PI / 2);
 
     for (let i = 0; i < 6; i++) {
-      const mat = laserMatTemplate.clone();
-      mat.color.setHex(laserColors[i % laserColors.length]);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(laserColors[i % laserColors.length]) },
+          uOpacity: { value: 0.45 }
+        },
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide
+      });
       const beam = new THREE.Mesh(beamGeo, mat);
       beam.position.set((i - 2.5) * 1.4, 0, 0);
       this.laserBeams.push(beam);
@@ -216,9 +254,11 @@ export class Lighting {
 
     const material = new THREE.PointsMaterial({
       color: 0x00f0ff,
-      size: 0.05,
+      map: getSoftParticleTexture(),
+      size: 0.14,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.42,
+      depthWrite: false,
       blending: THREE.AdditiveBlending
     });
 
@@ -256,15 +296,15 @@ export class Lighting {
 
     // Pulse spotlights with audio
     if (this.djSpotlight) {
-      this.djSpotlight.intensity = (4.0 + bass * 6.0 + beat * 4.0) * mult;
+      this.djSpotlight.intensity = (8.0 + bass * 10.0 + beat * 8.0) * mult;
     }
 
     if (this.danceFloorSpot && this.lasersEnabled) {
-      this.danceFloorSpot.intensity = (3.0 + bass * 5.0 + beat * 5.0) * mult;
+      this.danceFloorSpot.intensity = (5.0 + bass * 8.0 + beat * 8.0) * mult;
       this.danceFloorSpot.position.x = Math.sin(time * 1.5) * 2.5; // Moving club scanner beam
     }
 
-    // 3D Laser Fan Scanning Animation
+    // Volumetric Laser Fan Scanning Animation
     if (this.laserBeams && this.lasersEnabled) {
       const laserSpread = 0.35 + bass * 0.25;
       for (let i = 0; i < this.laserBeams.length; i++) {
@@ -273,7 +313,9 @@ export class Lighting {
         const wave = Math.sin(time * 2.2 + i * 0.6) * 0.28;
         beam.rotation.x = Math.PI / 4 + Math.sin(time * 1.8) * 0.22 + wave;
         beam.rotation.y = angleOffset + Math.cos(time * 1.2 + i * 0.4) * 0.15;
-        beam.material.opacity = (0.35 + bass * 0.45 + beat * 0.3) * mult;
+        if (beam.material.uniforms && beam.material.uniforms.uOpacity) {
+          beam.material.uniforms.uOpacity.value = (0.28 + bass * 0.36 + beat * 0.26) * mult;
+        }
       }
     }
 

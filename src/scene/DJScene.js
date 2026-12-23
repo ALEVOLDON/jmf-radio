@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Room } from './Room.js';
 import { SoundSystem } from './SoundSystem.js';
 import { DJCharacter } from './DJCharacter.js';
@@ -52,10 +57,10 @@ export class DJScene {
     this.width = container.clientWidth || window.innerWidth || 1280;
     this.height = container.clientHeight || window.innerHeight || 720;
 
-    // Core Three.js components with vibrant cyber atmospheric depth
+    // Core Three.js components with moody deep nightclub atmosphere
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0e1124);
-    this.scene.fog = new THREE.FogExp2(0x0e1124, 0.012);
+    this.scene.background = new THREE.Color(0x060814);
+    this.scene.fog = new THREE.FogExp2(0x060814, 0.018);
 
     this.camera = new THREE.PerspectiveCamera(50, this.width / this.height, 0.1, 80);
     this.camera.position.copy(CAMERA_PRESETS.booth.position);
@@ -64,10 +69,42 @@ export class DJScene {
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // Cap at 1.5x — avoids 4x pixel count on HiDPI
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.35;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
+
+    // Subtle PBR environment reflections for chrome, brushed metal, glass, and epoxy floor
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+    const roomEnv = new RoomEnvironment();
+    this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.55;
+    roomEnv.dispose();
+
+    // Post-processing: half-resolution soft bloom for neon glow & lasers
+    this.composer = null;
+    this.bloomPass = null;
+    try {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      this.composer.setSize(this.width, this.height);
+      const renderPass = new RenderPass(this.scene, this.camera);
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(this.width / 2)), Math.max(1, Math.floor(this.height / 2))),
+        0.42, // strength
+        0.55, // radius
+        0.68  // threshold
+      );
+      const outputPass = new OutputPass();
+      this.composer.addPass(renderPass);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(outputPass);
+    } catch (err) {
+      console.warn('[DJScene] Post-processing disabled, falling back to direct render:', err.message);
+      this.composer = null;
+    }
 
     // Orbit Controls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -126,6 +163,9 @@ export class DJScene {
     window.removeEventListener('resize', this.onResizeBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
+    if (this.envRenderTarget) this.envRenderTarget.dispose();
+    if (this.pmremGenerator) this.pmremGenerator.dispose();
+    if (this.composer) this.composer.dispose();
     this.controls.dispose();
     this.renderer.dispose();
   }
@@ -164,6 +204,12 @@ export class DJScene {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height);
+    if (this.composer) {
+      this.composer.setSize(this.width, this.height);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(Math.max(1, Math.floor(this.width / 2)), Math.max(1, Math.floor(this.height / 2)));
+    }
   }
 
   setTrackInfo(currentTrack, nextTrack, elapsedTime, duration) {
@@ -234,7 +280,11 @@ export class DJScene {
     try { if (this.barArea) this.barArea.update(safeAnalysis, isPlaying, theme); } catch (e) { console.warn('[DJScene] barArea update error:', e); }
     try { if (this.lighting) this.lighting.update(safeAnalysis); } catch (e) { console.warn('[DJScene] lighting update error:', e); }
 
-    // 3. Render
-    this.renderer.render(this.scene, this.camera);
+    // 3. Render with soft bloom post-processing
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }

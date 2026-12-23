@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getEpoxyFloorTextures, getConcreteWallTextures } from './PBRTextures.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export class Room {
@@ -52,12 +53,17 @@ export class Room {
   }
 
   createFloor() {
-    // 1. Polished reflective nightclub floor (26m x 24m) with cyber metallic finish
+    // 1. Polished reflective epoxy nightclub floor (26m x 24m) with procedural PBR maps
     const floorGeo = new THREE.PlaneGeometry(26, 24);
+    const floorPbr = getEpoxyFloorTextures();
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x16182c,
-      roughness: 0.16,
-      metalness: 0.85,
+      color: 0x16192c,
+      roughness: 1.0,
+      roughnessMap: floorPbr.roughnessMap,
+      bumpMap: floorPbr.bumpMap,
+      bumpScale: 0.015,
+      metalness: 0.65,
+      envMapIntensity: 1.25
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -100,10 +106,15 @@ export class Room {
   }
 
   createWalls() {
+    const concretePbr = getConcreteWallTextures();
     const wallMat = new THREE.MeshStandardMaterial({
       color: 0x20243c,
-      roughness: 0.65,
-      metalness: 0.35,
+      roughness: 1.0,
+      roughnessMap: concretePbr.roughnessMap,
+      bumpMap: concretePbr.bumpMap,
+      bumpScale: 0.03,
+      metalness: 0.2,
+      envMapIntensity: 0.8
     });
 
     // 1. Back Wall (behind DJ, with big window opening)
@@ -148,11 +159,14 @@ export class Room {
     rightWall.receiveShadow = true;
     this.group.add(rightWall);
 
-    // 3. Ceiling with concrete beams
+    // 3. Ceiling with concrete texture
     const ceilingMat = new THREE.MeshStandardMaterial({
-      color: 0x181c2e,
-      roughness: 0.8,
-      metalness: 0.25
+      color: 0x141728,
+      roughness: 1.0,
+      roughnessMap: concretePbr.roughnessMap,
+      bumpMap: concretePbr.bumpMap,
+      bumpScale: 0.025,
+      metalness: 0.18
     });
     const ceiling = new THREE.Mesh(new THREE.BoxGeometry(26, 0.4, 24), ceilingMat);
     ceiling.position.set(0, 9, 2);
@@ -168,8 +182,12 @@ export class Room {
 
     const columnMat = new THREE.MeshStandardMaterial({
       color: 0x262b44,
-      roughness: 0.55,
-      metalness: 0.45
+      roughness: 1.0,
+      roughnessMap: concretePbr.roughnessMap,
+      bumpMap: concretePbr.bumpMap,
+      bumpScale: 0.035,
+      metalness: 0.32,
+      envMapIntensity: 0.95
     });
 
     const columnLedMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
