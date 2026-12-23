@@ -373,7 +373,8 @@ export class AudioEngine {
     this.bpmCache.set(trackId, bpm);
   }
 
-  // --- Real Audio BPM Detection via Peak Interval Analysis ---
+  // --- Track BPM Lookup (Metadata + Cache + Deterministic Fallback) ---
+  // Live tempo refinement happens on the active AnalyserNode without extra 350KB downloads per track.
   async analyzeTrackBpm(track, deck) {
     if (!track) return;
 
@@ -392,63 +393,7 @@ export class AudioEngine {
       return cached;
     }
 
-    // 3. Perform fast Web Audio buffer decoding on first 300KB
-    try {
-      if (!this.audioContext) return;
-      const res = await this.safeFetch(`/api/stream/${track.id}`, { headers: { Range: 'bytes=0-350000' } }, 3500);
-      const arrayBuf = await res.arrayBuffer();
-      const audioBuf = await this.audioContext.decodeAudioData(arrayBuf);
-      
-      const channelData = audioBuf.getChannelData(0);
-      const sampleRate = audioBuf.sampleRate;
-      
-      // Low-pass filter to isolate kicks (~150Hz)
-      const downsampleRate = 4;
-      const filtered = new Float32Array(Math.floor(channelData.length / downsampleRate));
-      for (let i = 0; i < filtered.length; i++) {
-        filtered[i] = channelData[i * downsampleRate];
-      }
-
-      // Detect peaks
-      const peaks = [];
-      const threshold = 0.35;
-      const minDistance = Math.floor((sampleRate / downsampleRate) * 0.3); // min 300ms = 200 BPM
-
-      for (let i = 1; i < filtered.length - 1; i++) {
-        if (filtered[i] > threshold && filtered[i] > filtered[i - 1] && filtered[i] > filtered[i + 1]) {
-          if (peaks.length === 0 || (i - peaks[peaks.length - 1]) > minDistance) {
-            peaks.push(i);
-          }
-        }
-      }
-
-      // Interval Histogram for dominant tempo
-      if (peaks.length >= 6) {
-        const intervals = [];
-        for (let i = 1; i < peaks.length; i++) {
-          const deltaSec = (peaks[i] - peaks[i - 1]) / (sampleRate / downsampleRate);
-          let bpm = 60 / deltaSec;
-          while (bpm < 90) bpm *= 2;
-          while (bpm > 180) bpm /= 2;
-          if (bpm >= 90 && bpm <= 180) {
-            intervals.push(Math.round(bpm * 2) / 2);
-          }
-        }
-
-        if (intervals.length > 0) {
-          intervals.sort((a, b) => a - b);
-          const medianBpm = intervals[Math.floor(intervals.length / 2)];
-          this.deckStates[deck].bpm = medianBpm;
-          this.deckStates[deck].detectedBpm = medianBpm;
-          this.cacheBpm(track.id, medianBpm);
-          return medianBpm;
-        }
-      }
-    } catch (e) {
-      // Fallback to harmonic calculation based on track seed
-    }
-
-    // Deterministic realistic BPM fallback (120 - 138 BPM range)
+    // 3. Deterministic realistic BPM fallback (120 - 138 BPM range)
     let hash = 0;
     for (let i = 0; i < (track.title || '').length; i++) {
       hash = ((hash << 5) - hash) + track.title.charCodeAt(i);

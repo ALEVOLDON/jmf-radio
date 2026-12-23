@@ -299,9 +299,9 @@ function loadGenreCache() {
   }
 }
 
-function saveGenreCache() {
+async function saveGenreCache() {
   try {
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(genreCache, null, 2), 'utf8');
+    await fs.promises.writeFile(CACHE_FILE, JSON.stringify(genreCache, null, 2), 'utf8');
   } catch (e) {
     console.error('Error saving genre cache:', e.message);
   }
@@ -317,10 +317,10 @@ async function getTrackMetadata(filePath, id) {
   const fallback = parseFilename(path.basename(filePath));
   let statSize = 0;
   try {
-    const st = fs.statSync(filePath);
+    const st = await fs.promises.stat(filePath);
     statSize = st.size;
   } catch (err) {
-    if (err.code !== 'ENOENT') console.warn(`statSync failed for ${filePath}:`, err.message);
+    if (err.code !== 'ENOENT') console.warn(`stat failed for ${filePath}:`, err.message);
   }
 
   const estimatedDuration = statSize > 0 ? Math.round(statSize / (24 * 1024)) : 180;
@@ -585,13 +585,18 @@ app.post(['/api/skip', '/api/next'], requireDjAuth, async (req, res) => {
   res.json({ success: true, ...buildStatusPayload() });
 });
 
-// Audio streaming helper
-function streamAudioFile(filePath, req, res) {
-  if (!filePath || !fs.existsSync(filePath)) {
+// Audio streaming helper (async stat to avoid blocking the event loop)
+async function streamAudioFile(filePath, req, res) {
+  if (!filePath) {
     return res.status(404).send('Audio file not found');
   }
 
-  const stat = fs.statSync(filePath);
+  let stat;
+  try {
+    stat = await fs.promises.stat(filePath);
+  } catch (err) {
+    return res.status(404).send('Audio file not found');
+  }
   const fileSize = stat.size;
   const range = req.headers.range;
 
@@ -672,28 +677,28 @@ function streamAudioFile(filePath, req, res) {
 }
 
 // Stream specific track by ID
-app.get(['/api/stream/:id', '/api/track/:id/audio'], (req, res) => {
+app.get(['/api/stream/:id', '/api/track/:id/audio'], async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const track = playlist.find(t => t.id === id);
   if (!track) {
     return res.status(404).send('Track ID not found');
   }
-  streamAudioFile(track.path, req, res);
+  await streamAudioFile(track.path, req, res);
 });
 
 // Stream current live radio track
-app.get('/api/stream', (req, res) => {
+app.get('/api/stream', async (req, res) => {
   if (playlist.length === 0) {
     return res.status(404).send('No tracks in playlist');
   }
   const current = playlist[currentIndex];
-  streamAudioFile(current.path, req, res);
+  await streamAudioFile(current.path, req, res);
 });
 
 app.get('/api/cover/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const track = playlist.find(t => t.id === id);
-  if (!track || !fs.existsSync(track.path)) {
+  if (!track) {
     return res.status(404).send('Not found');
   }
 
@@ -704,6 +709,12 @@ app.get('/api/cover/:id', async (req, res) => {
     res.set('Content-Type', cached.format);
     res.set('Cache-Control', 'public, max-age=86400'); // 24h browser cache
     return res.send(cached.data);
+  }
+
+  try {
+    await fs.promises.access(track.path, fs.constants.R_OK);
+  } catch (err) {
+    return res.status(404).send('Not found');
   }
 
   try {
