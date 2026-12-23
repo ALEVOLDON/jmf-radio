@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -27,12 +28,20 @@ if (fs.existsSync(envFile)) {
 }
 
 const app = express();
-app.set('trust proxy', true);
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 const MUSIC_DIR = process.env.MUSIC_DIR || 'D:\\Soundcloud';
 
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 // Serve static frontend
 app.use(express.static(path.join(__dirname, 'dist')));
@@ -124,6 +133,8 @@ let currentIndex = 0;
 let trackStartTime = Date.now();
 let trackDuration = 180;
 let isRadioRunning = false;
+let isAdvancing = false;
+let isRescanning = false;
 let advancementTimer = null;
 let saveCacheDebounce = null;
 let history = [];
@@ -214,6 +225,67 @@ function shuffleArray(array) {
   return arr;
 }
 
+function serializeTrack(track) {
+  if (!track) return null;
+  return {
+    id: track.id,
+    title: track.title,
+    artist: track.artist,
+    album: track.album || 'SoundCloud Collection',
+    duration: track.duration || 180,
+    bpm: track.bpm || 128,
+    year: track.year ?? null,
+    bitrate: track.bitrate || 192,
+    hasCover: !!track.hasCover,
+    genre: track.genre || null
+  };
+}
+
+function buildStatusPayload() {
+  if (playlist.length === 0) {
+    return { isPlaying: false, totalTracks: 0, activeGenre: activeGenreFilter, track: null, currentTrack: null, queue: [], history };
+  }
+
+  const current = playlist[currentIndex];
+  const elapsed = Math.min(trackDuration, (Date.now() - trackStartTime) / 1000);
+
+  const filtered = getFilteredIndices(activeGenreFilter);
+  const curPos = filtered.indexOf(currentIndex);
+  const startPos = curPos === -1 ? 0 : curPos;
+  const queue = [];
+  const queueCount = Math.min(6, filtered.length);
+
+  for (let i = 1; i <= queueCount; i++) {
+    const qIdx = filtered[(startPos + i) % filtered.length];
+    if (playlist[qIdx]) {
+      queue.push({
+        id: playlist[qIdx].id,
+        title: playlist[qIdx].title,
+        artist: playlist[qIdx].artist,
+        duration: playlist[qIdx].duration || 180,
+        bpm: playlist[qIdx].bpm || 128,
+        genre: playlist[qIdx].genre || null
+      });
+    }
+  }
+
+  const trackObj = serializeTrack(current);
+
+  return {
+    isPlaying: true,
+    currentIndex,
+    totalTracks: playlist.length,
+    activeGenre: activeGenreFilter,
+    elapsedTime: elapsed,
+    serverProgress: elapsed,
+    serverTime: Date.now(),
+    track: trackObj,
+    currentTrack: trackObj,
+    queue,
+    history
+  };
+}
+
 // Load / Save Genre Cache
 function loadGenreCache() {
   try {
@@ -221,7 +293,8 @@ function loadGenreCache() {
       const raw = fs.readFileSync(CACHE_FILE, 'utf8');
       genreCache = JSON.parse(raw);
     }
-  } catch (e) {
+  } catch (err) {
+    console.warn('Could not load genre cache, starting fresh:', err.message);
     genreCache = {};
   }
 }
@@ -246,7 +319,9 @@ async function getTrackMetadata(filePath, id) {
   try {
     const st = fs.statSync(filePath);
     statSize = st.size;
-  } catch (e) {}
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn(`statSync failed for ${filePath}:`, err.message);
+  }
 
   const estimatedDuration = statSize > 0 ? Math.round(statSize / (24 * 1024)) : 180;
 
@@ -271,7 +346,7 @@ async function getTrackMetadata(filePath, id) {
     return meta;
   }
 
-  const parsePromise = musicMetadata.parseFile(filePath, { duration: false, skipCovers: false });
+  const parsePromise = musicMetadata.parseFile(filePath, { duration: false, skipCovers: true });
   const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 500));
 
   try {
@@ -283,8 +358,11 @@ async function getTrackMetadata(filePath, id) {
     if (mm.common.bpm) meta.bpm = Math.round(mm.common.bpm * 10) / 10;
     if (mm.format.duration) meta.duration = Math.round(mm.format.duration * 10) / 10;
     if (mm.format.bitrate) meta.bitrate = Math.round(mm.format.bitrate / 1000);
-    if (mm.common.picture && mm.common.picture.length > 0) meta.hasCover = true;
-  } catch (err) {}
+  } catch (err) {
+    if (err.message !== 'timeout') {
+      console.warn(`Metadata parse warning for ${meta.filename}:`, err.message);
+    }
+  }
 
   // Smart Genre Assignment
   const g = classifyGenre(meta.title, meta.artist, meta.filename, meta.album);
@@ -305,48 +383,60 @@ async function getTrackMetadata(filePath, id) {
 
 // Initialize playlist & analyze library
 async function initRadio() {
-  console.log(`\n🎧 [JMF Radio] Scanning music library at: ${MUSIC_DIR}`);
-  loadGenreCache();
-  const files = await scanDirectory(MUSIC_DIR);
-  console.log(`📁 Found ${files.length} audio tracks in directory.`);
+  if (isRescanning) return;
+  isRescanning = true;
+  try {
+    console.log(`\n🎧 [JMF Radio] Scanning music library at: ${MUSIC_DIR}`);
+    loadGenreCache();
+    const files = await scanDirectory(MUSIC_DIR);
+    console.log(`📁 Found ${files.length} audio tracks in directory.`);
 
-  if (files.length === 0) {
-    console.warn('⚠️ No audio files found in the specified folder.');
-    return;
+    if (files.length === 0) {
+      console.warn('⚠️ No audio files found in the specified folder.');
+      return;
+    }
+
+    const shuffledPaths = shuffleArray(files);
+    const nextPlaylist = [];
+
+    for (let i = 0; i < shuffledPaths.length; i++) {
+      const fn = path.basename(shuffledPaths[i]);
+      const parsed = parseFilename(fn);
+      const cached = genreCache[shuffledPaths[i]];
+      const g = cached?.genre || classifyGenre(parsed.title, parsed.artist, fn, '');
+
+      nextPlaylist.push({
+        id: i,
+        path: shuffledPaths[i],
+        filename: fn,
+        title: cached?.title || parsed.title,
+        artist: cached?.artist || parsed.artist,
+        album: cached?.album || 'SoundCloud Collection',
+        duration: cached?.duration || 180,
+        bpm: cached?.bpm || g.bpm,
+        genre: g,
+        loaded: !!cached
+      });
+    }
+
+    // Swap atomically and invalidate ID-keyed cover cache & stale history
+    playlist = nextPlaylist;
+    coverCache.clear();
+    history = [];
+
+    // Save cache asynchronously
+    requestCacheSave();
+
+    currentIndex = 0;
+    await playTrack(currentIndex);
+    isRadioRunning = true;
+
+    // Single advancement timer lifecycle
+    if (advancementTimer) clearInterval(advancementTimer);
+    advancementTimer = setInterval(checkTrackAdvancement, 1000);
+  } finally {
+    isRescanning = false;
   }
-
-  const shuffledPaths = shuffleArray(files);
-  playlist = [];
-
-  for (let i = 0; i < shuffledPaths.length; i++) {
-    const fn = path.basename(shuffledPaths[i]);
-    const parsed = parseFilename(fn);
-    const cached = genreCache[shuffledPaths[i]];
-    const g = cached?.genre || classifyGenre(parsed.title, parsed.artist, fn, '');
-
-    playlist.push({
-      id: i,
-      path: shuffledPaths[i],
-      filename: fn,
-      title: cached?.title || parsed.title,
-      artist: cached?.artist || parsed.artist,
-      duration: cached?.duration || 180,
-      bpm: cached?.bpm || g.bpm,
-      genre: g,
-      loaded: !!cached
-    });
-  }
-
-  // Save cache asynchronously
-  requestCacheSave();
-
-  currentIndex = 0;
-  await playTrack(currentIndex);
-  isRadioRunning = true;
-
-  // Single advancement timer lifecycle
-  if (advancementTimer) clearInterval(advancementTimer);
-  advancementTimer = setInterval(checkTrackAdvancement, 1000);
 }
 
 // Filter playlist by active genre
@@ -384,6 +474,7 @@ async function playTrack(index) {
   if (!current.loaded) {
     const fullMeta = await getTrackMetadata(current.path, current.id);
     Object.assign(current, fullMeta, { loaded: true });
+    requestCacheSave();
   }
 
   trackDuration = current.duration || 180;
@@ -403,35 +494,30 @@ async function playTrack(index) {
   if (history.length > 10) history.pop();
 }
 
-function checkTrackAdvancement() {
-  if (!isRadioRunning || playlist.length === 0) return;
+async function checkTrackAdvancement() {
+  if (!isRadioRunning || isAdvancing || isRescanning || playlist.length === 0) return;
   const elapsed = (Date.now() - trackStartTime) / 1000;
   if (elapsed >= trackDuration) {
-    playTrack(getNextFilteredIndex());
+    isAdvancing = true;
+    try {
+      await playTrack(getNextFilteredIndex());
+    } finally {
+      isAdvancing = false;
+    }
   }
 }
 
-// Optional DJ Authentication middleware (Grok G-04 / Codex P0)
-// If DJ_PASSWORD is set in .env, remote clients must provide 'x-dj-key' to change broadcast state
-function getDjPassword() {
-  if (process.env.DJ_PASSWORD) return process.env.DJ_PASSWORD;
-  const envFile = path.join(__dirname, '.env');
-  if (fs.existsSync(envFile)) {
-    try {
-      const content = fs.readFileSync(envFile, 'utf-8');
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('DJ_PASSWORD=')) {
-          return trimmed.slice('DJ_PASSWORD='.length).trim().replace(/^["'](.*)["']$/, '$1');
-        }
-      }
-    } catch (e) {}
-  }
-  return null;
+// Optional DJ Authentication middleware (cached from startup env, constant-time compare)
+function safeKeyEquals(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 function requireDjAuth(req, res, next) {
-  const djPass = getDjPassword();
+  const djPass = process.env.DJ_PASSWORD || null;
   if (!djPass) return next(); // Open mode if not configured
 
   // Detect if request came through public tunnel (Cloudflare, ngrok, reverse proxy)
@@ -444,7 +530,7 @@ function requireDjAuth(req, res, next) {
 
   // Remote / Tunnel clients must provide correct DJ key
   const clientKey = req.headers['x-dj-key'] || req.query.dj_key || req.body?.dj_key;
-  if (clientKey && clientKey === djPass) {
+  if (safeKeyEquals(clientKey, djPass)) {
     return next();
   }
 
@@ -478,83 +564,25 @@ app.get('/api/genres', (req, res) => {
 
 // 2. Select active radio stream genre filter
 app.post('/api/genre/select', requireDjAuth, async (req, res) => {
-  const { genre } = req.body;
+  const { genre } = req.body || {};
   if (genre && (genre === 'all' || GENRE_RULES.some(g => g.id === genre))) {
     activeGenreFilter = genre;
     // Advance to a track from this genre
     const nextIdx = getNextFilteredIndex();
     await playTrack(nextIdx);
-    return res.json({ success: true, activeGenre: activeGenreFilter, currentTrack: playlist[currentIndex] });
+    return res.json({ success: true, ...buildStatusPayload() });
   }
   res.status(400).json({ error: 'Invalid genre' });
 });
 
 app.get(['/api/status', '/api/track'], (req, res) => {
-  if (playlist.length === 0) {
-    return res.json({ isPlaying: false, totalTracks: 0, track: null, queue: [] });
-  }
-
-  const current = playlist[currentIndex];
-  const elapsed = Math.min(trackDuration, (Date.now() - trackStartTime) / 1000);
-
-  const filtered = getFilteredIndices(activeGenreFilter);
-  const curPos = filtered.indexOf(currentIndex);
-  const queue = [];
-
-  for (let i = 1; i <= 6; i++) {
-    const qIdx = filtered[(curPos + i) % filtered.length];
-    if (playlist[qIdx]) {
-      queue.push({
-        id: playlist[qIdx].id,
-        title: playlist[qIdx].title,
-        artist: playlist[qIdx].artist,
-        duration: playlist[qIdx].duration || 180,
-        bpm: playlist[qIdx].bpm || 128,
-        genre: playlist[qIdx].genre || null
-      });
-    }
-  }
-
-  const trackObj = {
-    id: current.id,
-    title: current.title,
-    artist: current.artist,
-    album: current.album || 'SoundCloud Collection',
-    duration: current.duration || 180,
-    bpm: current.bpm || 128,
-    year: current.year,
-    bitrate: current.bitrate || 192,
-    hasCover: !!current.hasCover,
-    genre: current.genre || null
-  };
-
-  res.json({
-    isPlaying: true,
-    currentIndex,
-    totalTracks: playlist.length,
-    activeGenre: activeGenreFilter,
-    elapsedTime: elapsed,
-    serverProgress: elapsed,
-    serverTime: Date.now(),
-    track: trackObj,
-    currentTrack: trackObj,
-    queue,
-    history
-  });
+  res.json(buildStatusPayload());
 });
 
 app.post(['/api/skip', '/api/next'], requireDjAuth, async (req, res) => {
   if (playlist.length === 0) return res.json({ success: false });
   await playTrack(getNextFilteredIndex());
-  const current = playlist[currentIndex];
-  res.json({
-    success: true,
-    currentIndex,
-    totalTracks: playlist.length,
-    activeGenre: activeGenreFilter,
-    track: current,
-    currentTrack: current
-  });
+  res.json({ success: true, ...buildStatusPayload() });
 });
 
 // Audio streaming helper
@@ -580,28 +608,66 @@ function streamAudioFile(filePath, req, res) {
   };
   const contentType = contentTypeMap[ext] || 'audio/mpeg';
 
+  const attachStream = (stream) => {
+    stream.on('error', (err) => {
+      console.warn(`Audio stream error (${path.basename(filePath)}):`, err.message);
+      if (!res.headersSent) {
+        res.status(500).send('Stream error');
+      } else {
+        res.end();
+      }
+    });
+    res.on('close', () => {
+      if (!stream.destroyed) stream.destroy();
+    });
+    stream.pipe(res);
+  };
+
   if (range) {
-    const parts = range.replace(/bytes=/, "").split("-");
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (!match || fileSize === 0) {
+      res.setHeader('Content-Range', `bytes */${fileSize}`);
+      return res.status(416).send('Range Not Satisfiable');
+    }
+
+    let start;
+    let end;
+    if (match[1] === '' && match[2] !== '') {
+      // Suffix range: bytes=-N
+      const suffix = parseInt(match[2], 10);
+      if (!Number.isFinite(suffix) || suffix <= 0) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        return res.status(416).send('Range Not Satisfiable');
+      }
+      start = Math.max(0, fileSize - suffix);
+      end = fileSize - 1;
+    } else {
+      start = parseInt(match[1], 10);
+      end = match[2] !== '' ? parseInt(match[2], 10) : fileSize - 1;
+    }
+
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= fileSize || end < start) {
+      res.setHeader('Content-Range', `bytes */${fileSize}`);
+      return res.status(416).send('Range Not Satisfiable');
+    }
+    end = Math.min(end, fileSize - 1);
+
     const chunksize = (end - start) + 1;
     const file = fs.createReadStream(filePath, { start, end });
     res.writeHead(206, {
       'Content-Range': `bytes ${start}-${end}/${fileSize}`,
       'Accept-Ranges': 'bytes',
       'Content-Length': chunksize,
-      'Content-Type': contentType,
-      'Access-Control-Allow-Origin': '*'
+      'Content-Type': contentType
     });
-    file.pipe(res);
+    attachStream(file);
   } else {
     res.writeHead(200, {
       'Content-Length': fileSize,
       'Content-Type': contentType,
-      'Accept-Ranges': 'bytes',
-      'Access-Control-Allow-Origin': '*'
+      'Accept-Ranges': 'bytes'
     });
-    fs.createReadStream(filePath).pipe(res);
+    attachStream(fs.createReadStream(filePath));
   }
 }
 
@@ -656,7 +722,11 @@ app.get('/api/cover/:id', async (req, res) => {
       res.set('Cache-Control', 'public, max-age=86400');
       return res.send(picture.data);
     }
-  } catch (err) {}
+  } catch (err) {
+    if (err.message !== 'timeout') {
+      console.warn(`Cover parse warning for track #${id}:`, err.message);
+    }
+  }
 
   // Cache negative result to avoid repeated parsing of tracks without cover art
   if (coverCache.size >= COVER_CACHE_MAX) {
@@ -672,12 +742,24 @@ app.post('/api/prev', requireDjAuth, async (req, res) => {
   if (playlist.length === 0) return res.json({ success: false });
   const prevIdx = (currentIndex - 1 + playlist.length) % playlist.length;
   await playTrack(prevIdx);
-  res.json({ success: true, currentIndex, currentTrack: playlist[currentIndex] });
+  res.json({ success: true, ...buildStatusPayload() });
 });
 
 app.post('/api/rescan', requireDjAuth, async (req, res) => {
+  if (isRescanning) {
+    return res.status(409).json({ success: false, error: 'Rescan already in progress' });
+  }
   await initRadio();
   res.json({ success: true, totalTracks: playlist.length });
+});
+
+// Explicit 404s for unmatched API and static asset routes (avoid returning SPA HTML)
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
+
+app.use('/public', (req, res) => {
+  res.status(404).send('Not found');
 });
 
 // Fallback SPA routing
