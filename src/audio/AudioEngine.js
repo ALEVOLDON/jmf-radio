@@ -319,13 +319,20 @@ export class AudioEngine {
       const data = await res.json();
       if (data && (data.track || data.totalTracks !== undefined)) {
         this.setConnectionState(true);
-        if (data.track && (!this.currentTrack || this.currentTrack.id !== data.track.id)) {
-          this.currentTrack = data.track;
-          this.queue = data.queue || [];
-          this.totalTracks = data.totalTracks || 0;
-          this.nextTrack = this.queue[0] || null;
-          if (this.onTrackChange) {
-            this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
+        if (data.track) {
+          this.queue = data.queue || this.queue || [];
+          this.totalTracks = data.totalTracks || this.totalTracks;
+          // Avoid desyncing displayed title while local audio plays a different track in DJ mode
+          if (!this.currentTrack || (!this.isCrossfading && this.mixMode === 'radio' && this.currentTrack.id !== data.track.id)) {
+            const wasNew = !this.currentTrack || this.currentTrack.id !== data.track.id;
+            this.currentTrack = data.track;
+            this.nextTrack = this.queue[0] || null;
+            if (wasNew && this.isPlaying) {
+              this.loadDeck(this.activeDeck, this.currentTrack, data.serverProgress || 0, true);
+            }
+            if (this.onTrackChange) {
+              this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
+            }
           }
         }
         return true;
@@ -345,6 +352,25 @@ export class AudioEngine {
       this.heartbeatTimer = setTimeout(runHeartbeat, interval);
     };
     this.heartbeatTimer = setTimeout(runHeartbeat, 3000);
+  }
+
+  destroy() {
+    if (this.heartbeatTimer) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    this.audioA.pause();
+    this.audioB.pause();
+    if (this.audioContext && this.audioContext.state !== 'closed') {
+      this.audioContext.close().catch(() => {});
+    }
+  }
+
+  cacheBpm(trackId, bpm) {
+    if (this.bpmCache.size >= 200) {
+      this.bpmCache.delete(this.bpmCache.keys().next().value);
+    }
+    this.bpmCache.set(trackId, bpm);
   }
 
   // --- Real Audio BPM Detection via Peak Interval Analysis ---
@@ -414,7 +440,7 @@ export class AudioEngine {
           const medianBpm = intervals[Math.floor(intervals.length / 2)];
           this.deckStates[deck].bpm = medianBpm;
           this.deckStates[deck].detectedBpm = medianBpm;
-          this.bpmCache.set(track.id, medianBpm);
+          this.cacheBpm(track.id, medianBpm);
           return medianBpm;
         }
       }
@@ -431,7 +457,7 @@ export class AudioEngine {
     const derivedBpm = 120.0 + (Math.abs(hash) % 18) * 1.0;
     this.deckStates[deck].bpm = derivedBpm;
     this.deckStates[deck].detectedBpm = derivedBpm;
-    this.bpmCache.set(track.id, derivedBpm);
+    this.cacheBpm(track.id, derivedBpm);
     return derivedBpm;
   }
 
@@ -480,8 +506,25 @@ export class AudioEngine {
     if (!track) return;
     const audio = deck === 'A' ? this.audioA : this.audioB;
     audio.src = `/api/stream/${track.id}`;
-    audio.currentTime = startTime;
     audio.playbackRate = this.deckStates[deck].pitch;
+
+    const applyStartTime = () => {
+      if (startTime > 0 && Number.isFinite(startTime)) {
+        try {
+          audio.currentTime = startTime;
+        } catch (err) {
+          console.warn(`Deck ${deck} seek note:`, err.message);
+        }
+      }
+    };
+
+    if (startTime > 0) {
+      if (audio.readyState >= 1) {
+        applyStartTime();
+      } else {
+        audio.addEventListener('loadedmetadata', applyStartTime, { once: true });
+      }
+    }
 
     this.analyzeTrackBpm(track, deck);
 
@@ -519,11 +562,11 @@ export class AudioEngine {
   setEQPreset(preset) {
     this.currentEQPreset = preset;
     const presets = {
-      flat: { low: 0, mid: 0, high: 0 },
-      bass: { low: 6, mid: 0, high: 1 },
-      club: { low: 4, mid: -1, high: 3 },
-      vocal: { low: -2, mid: 4, high: 2 },
-      electronic: { low: 5, mid: -2, high: 4 }
+      'flat': { low: 0, mid: 0, high: 0 },
+      'bass': { low: 5.5, mid: 0, high: 2 },
+      'club': { low: 4.5, mid: -2, high: 3.5 },
+      'vocal': { low: -3, mid: 4, high: 2 },
+      'electronic': { low: 5, mid: 1, high: 4 }
     };
     const gains = presets[preset] || presets.flat;
     this.setEQ('A', 'low', gains.low);
@@ -671,22 +714,27 @@ export class AudioEngine {
       audio.pause();
       audio.currentTime = this.deckStates[deck].cueTime || 0;
       this.deckStates[deck].isPlaying = false;
+      if (this.activeDeck === deck) this.isPlaying = false;
     }
   }
 
   togglePlayDeck(deck) {
     const audio = deck === 'A' ? this.audioA : this.audioB;
     if (this.audioContext && this.audioContext.state === 'suspended') {
-      this.audioContext.resume();
+      this.audioContext.resume().catch(() => {});
     }
 
     if (audio.paused) {
-      audio.play();
-      this.deckStates[deck].isPlaying = true;
-      this.isPlaying = true;
+      audio.play().then(() => {
+        this.deckStates[deck].isPlaying = true;
+        this.isPlaying = true;
+      }).catch(err => {
+        console.warn(`Deck ${deck} play prevented:`, err);
+      });
     } else {
       audio.pause();
       this.deckStates[deck].isPlaying = false;
+      if (this.activeDeck === deck) this.isPlaying = false;
     }
     return this.deckStates[deck].isPlaying;
   }
@@ -696,25 +744,6 @@ export class AudioEngine {
     const audio = deck === 'A' ? this.audioA : this.audioB;
     audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
     this.deckStates[deck].pitch = rate;
-  }
-
-  setEQPreset(preset) {
-    const presets = {
-      'flat': { low: 0, mid: 0, high: 0 },
-      'bass': { low: 5.5, mid: 0, high: 2 },
-      'club': { low: 4.5, mid: -2, high: 3.5 },
-      'vocal': { low: -3, mid: 4, high: 2 },
-      'electronic': { low: 5, mid: 1, high: 4 }
-    };
-
-    const target = presets[preset] || presets['flat'];
-    this.setEQ('A', 'low', target.low);
-    this.setEQ('A', 'mid', target.mid);
-    this.setEQ('A', 'high', target.high);
-
-    this.setEQ('B', 'low', target.low);
-    this.setEQ('B', 'mid', target.mid);
-    this.setEQ('B', 'high', target.high);
   }
 
   toggleAutoDj() {
@@ -895,7 +924,11 @@ export class AudioEngine {
     }
 
     if (activeAudio.paused) {
-      activeAudio.play();
+      activeAudio.play().catch(err => {
+        console.warn('Playback prevented:', err);
+        this.isPlaying = false;
+        this.deckStates[this.activeDeck].isPlaying = false;
+      });
       this.isPlaying = true;
       this.deckStates[this.activeDeck].isPlaying = true;
     } else {
@@ -1042,10 +1075,16 @@ export class AudioEngine {
         this.setFilterSweep('B', 0.5);
 
         // Preload next track on the standby deck
-        this.safeFetch('/api/next', { method: 'POST' })
-          .then(r => r.json())
+        this.safeFetch('/api/next', { method: 'POST', headers: this.getAuthHeaders() })
+          .then(r => {
+            if (r.status === 403) {
+              if (this.onAuthRequired) this.onAuthRequired();
+              return null;
+            }
+            return r.json();
+          })
           .then(d => {
-            if (d.track) {
+            if (d && d.track) {
               this.nextTrack = d.track;
               this.queue = d.queue || [];
               this.totalTracks = d.totalTracks || 0;

@@ -95,9 +95,39 @@ export class DJScene {
     this.cinematicAngle = 0;
     this.isTopOrbit = false;
     this.topAngle = 0;
+    this.lastFrameTime = performance.now();
+    this.isContextLost = false;
 
-    // Resize Handler
-    window.addEventListener('resize', () => this.onResize());
+    // Allow users to take over smoothly from orbit/transition modes
+    this.controls.addEventListener('start', () => {
+      this.isTransitioningCam = false;
+      this.isCinematicOrbit = false;
+      this.isTopOrbit = false;
+    });
+
+    // Bound handlers for proper cleanup & WebGL context loss resilience
+    this.onResizeBound = () => this.onResize();
+    window.addEventListener('resize', this.onResizeBound);
+
+    this.onContextLostBound = (e) => {
+      e.preventDefault();
+      this.isContextLost = true;
+      console.warn('[DJScene] WebGL context lost');
+    };
+    this.onContextRestoredBound = () => {
+      this.isContextLost = false;
+      console.info('[DJScene] WebGL context restored');
+    };
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
+  }
+
+  dispose() {
+    window.removeEventListener('resize', this.onResizeBound);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
+    this.controls.dispose();
+    this.renderer.dispose();
   }
 
   setCameraPreset(presetName) {
@@ -143,6 +173,13 @@ export class DJScene {
   }
 
   update(audioAnalysis, isPlaying) {
+    if (this.isContextLost) return;
+
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+    this.lastFrameTime = now;
+    const frameScale = dt * 60;
+
     const safeAnalysis = audioAnalysis || {
       bass: 0,
       mids: 0,
@@ -159,9 +196,9 @@ export class DJScene {
       bpmB: 126
     };
 
-    // 1. Camera interpolation, cinematic orbit, or 360° top-down perimeter flyover
+    // 1. Frame-rate-independent camera interpolation & perimeter orbits
     if (this.isTopOrbit) {
-      this.topAngle += 0.0025;
+      this.topAngle += 0.15 * dt;
       const radiusX = 7.5;
       const radiusZ = 6.5;
       this.camera.position.x = Math.cos(this.topAngle) * radiusX;
@@ -169,7 +206,7 @@ export class DJScene {
       this.camera.position.y = 7.2 + Math.sin(this.topAngle * 2.0) * 0.3;
       this.controls.target.set(0, 1.0, 2.5);
     } else if (this.isCinematicOrbit) {
-      this.cinematicAngle += 0.0025;
+      this.cinematicAngle += 0.15 * dt;
       const radius = 8.5;
       const camY = 3.5 + Math.sin(this.cinematicAngle * 1.2) * 0.8;
       this.camera.position.x = Math.cos(this.cinematicAngle) * radius;
@@ -177,8 +214,9 @@ export class DJScene {
       this.camera.position.y = camY;
       this.controls.target.set(0, 1.3, 2.5);
     } else if (this.isTransitioningCam) {
-      this.camera.position.lerp(this.targetCamPos, 0.07);
-      this.controls.target.lerp(this.targetCamLook, 0.07);
+      const alpha = 1 - Math.pow(1 - 0.07, frameScale);
+      this.camera.position.lerp(this.targetCamPos, alpha);
+      this.controls.target.lerp(this.targetCamLook, alpha);
 
       if (this.camera.position.distanceTo(this.targetCamPos) < 0.02) {
         this.isTransitioningCam = false;

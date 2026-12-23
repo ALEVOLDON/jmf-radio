@@ -1329,13 +1329,25 @@ export class UIController {
       });
     }
 
+    const escapeHtml = (value) => String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    const safeColor = (value, fallback = '#00f0ff') => {
+      const s = String(value ?? '').trim();
+      return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fallback;
+    };
+
     const updateAllGenreLabels = (chosen) => {
       if (chosen) {
         const svgIcon = getGenreSvg(chosen.id);
         const name = cleanGenreName(chosen.name);
         if (this.headerGenreIcon) this.headerGenreIcon.innerHTML = svgIcon;
         if (this.headerGenreLabel) this.headerGenreLabel.textContent = name;
-        if (this.mHeaderGenreLabel) this.mHeaderGenreLabel.innerHTML = `${svgIcon} <span>${name}</span>`;
+        if (this.mHeaderGenreLabel) this.mHeaderGenreLabel.innerHTML = `${svgIcon} <span>${escapeHtml(name)}</span>`;
       }
     };
 
@@ -1347,15 +1359,18 @@ export class UIController {
         // 1. Populate Genre Modal Grid
         if (this.genreModalGrid && genres) {
           this.genreModalGrid.innerHTML = genres.map(g => {
-            const name = cleanGenreName(g.name);
+            const name = escapeHtml(cleanGenreName(g.name));
             const icon = getGenreSvg(g.id);
+            const id = escapeHtml(g.id);
+            const color = safeColor(g.color);
+            const count = Number(g.count) || 0;
             return `
-              <button class="genre-card-btn ${g.id === this.activeGenre ? 'active' : ''}" data-genre="${g.id}">
+              <button class="genre-card-btn ${g.id === this.activeGenre ? 'active' : ''}" data-genre="${id}">
                 <div class="genre-card-header">
                   <span class="genre-card-icon">${icon}</span>
-                  <span class="genre-card-count">${g.count} tracks</span>
+                  <span class="genre-card-count">${count} tracks</span>
                 </div>
-                <div class="genre-card-name" style="color: ${g.color};">${name}</div>
+                <div class="genre-card-name" style="color: ${color};">${name}</div>
               </button>
             `;
           }).join('');
@@ -1376,12 +1391,15 @@ export class UIController {
         // 2. Populate Quick Filter Pills in Queue Drawer
         if (this.queueGenreFilter && genres) {
           this.queueGenreFilter.innerHTML = genres.map(g => {
-            const name = cleanGenreName(g.name);
+            const name = escapeHtml(cleanGenreName(g.name).split(' ')[0] || 'ALL');
             const icon = getGenreSvg(g.id);
+            const id = escapeHtml(g.id);
+            const color = safeColor(g.color);
+            const count = Number(g.count) || 0;
             return `
-              <button class="q-filter-pill ${g.id === this.activeGenre ? 'active' : ''}" data-genre="${g.id}" style="--pill-color: ${g.color}">
-                <span class="q-filter-inner">${icon} <span>${name.split(' ')[0] || 'ALL'}</span></span>
-                <span class="pill-badge">${g.count}</span>
+              <button class="q-filter-pill ${g.id === this.activeGenre ? 'active' : ''}" data-genre="${id}" style="--pill-color: ${color}">
+                <span class="q-filter-inner">${icon} <span>${name}</span></span>
+                <span class="pill-badge">${count}</span>
               </button>
             `;
           }).join('');
@@ -1402,12 +1420,14 @@ export class UIController {
         const mGenreChips = document.getElementById('m-genre-chips');
         if (mGenreChips && genres) {
           mGenreChips.innerHTML = genres.map(g => {
-            const name = cleanGenreName(g.name);
+            const name = escapeHtml(cleanGenreName(g.name));
             const icon = getGenreSvg(g.id);
+            const id = escapeHtml(g.id);
+            const color = safeColor(g.color);
             return `
-              <button class="m-genre-chip ${g.id === this.activeGenre ? 'active' : ''}" data-genre="${g.id}">
+              <button class="m-genre-chip ${g.id === this.activeGenre ? 'active' : ''}" data-genre="${id}">
                 <span class="m-genre-chip-icon">${icon}</span>
-                <span class="m-genre-chip-name" style="color: ${g.color};">${name}</span>
+                <span class="m-genre-chip-name" style="color: ${color};">${name}</span>
               </button>
             `;
           }).join('');
@@ -1490,18 +1510,30 @@ export class UIController {
     }
 
     if (queue && queue.length > 0 && this.queueList) {
-      this.queueList.innerHTML = queue.map((item, idx) => `
-        <div class="queue-item" data-id="${item.id}">
+      const esc = (v) => String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+      const safeCol = (v) => /^#[0-9a-fA-F]{3,8}$/.test(String(v ?? '').trim()) ? String(v).trim() : '#00f0ff';
+
+      this.queueList.innerHTML = queue.map((item, idx) => {
+        const col = safeCol(item.genre?.color);
+        const genreLabel = item.genre?.name ? esc(String(item.genre.name).split(' ')[0]) : '';
+        return `
+        <div class="queue-item" data-id="${esc(item.id)}">
           <div class="queue-item-left">
-            <div class="queue-item-title">${idx + 1}. ${item.title}</div>
-            <div class="queue-item-artist">${item.artist}</div>
+            <div class="queue-item-title">${idx + 1}. ${esc(item.title)}</div>
+            <div class="queue-item-artist">${esc(item.artist)}</div>
           </div>
           <div class="queue-item-right">
-            ${item.genre ? `<span class="q-genre-pill" style="color: ${item.genre.color}; border-color: ${item.genre.color}40;">${item.genre.name.split(' ')[0]}</span>` : ''}
-            <span class="q-bpm-pill">${item.bpm || 128} BPM</span>
+            ${item.genre ? `<span class="q-genre-pill" style="color: ${col}; border-color: ${col}40;">${genreLabel}</span>` : ''}
+            <span class="q-bpm-pill">${esc(item.bpm || 128)} BPM</span>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     if (this.transitionBanner) this.transitionBanner.classList.add('hidden');
