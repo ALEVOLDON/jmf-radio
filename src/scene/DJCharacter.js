@@ -360,10 +360,10 @@ export class DJCharacter {
     pouch.position.set(0, 0.26, 0.23);
     this.djTorso.add(pouch);
 
-    // 3D Draped Hood Collar around neck
-    const hoodCollar = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 12, 24), hoodieMat);
-    hoodCollar.position.set(0, 0.76, -0.04);
-    hoodCollar.rotation.x = Math.PI / 4;
+    // Flat draped hoodie collar resting cleanly on torso top around neck (no neck clipping)
+    const hoodCollar = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.03, 12, 28), hoodieMat);
+    hoodCollar.position.set(0, 0.79, 0);
+    hoodCollar.rotation.x = Math.PI / 2;
     this.djTorso.add(hoodCollar);
 
     // Glowing DJ Waveform on chest
@@ -380,9 +380,9 @@ export class DJCharacter {
     this.djHead = new THREE.Group();
     this.djHead.position.set(0, 0.85, 0);
 
-    // Neck
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.16, 16), skinMat);
-    neck.position.y = 0.06;
+    // Neck seated cleanly from torso top into jaw inside the hoodie collar
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.16, 16), skinMat);
+    neck.position.y = 0.02;
     this.djHead.add(neck);
 
     // Cranium & Jaw
@@ -399,25 +399,25 @@ export class DJCharacter {
 
     // DJ Snapback Cap (Turned backwards)
     const capMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, roughness: 0.4 });
-    const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
+    const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.195, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
     capDome.position.y = 0.41;
     const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.22), capMat);
-    capBrim.position.set(0, 0.41, -0.23);
+    capBrim.position.set(0, 0.41, -0.22);
     capBrim.rotation.x = -Math.PI / 16;
     this.djHead.add(capDome, capBrim);
 
-    // DJ Studio Monitoring Headphones
-    const hpBand = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.025, 16, 32, Math.PI), headphoneMat);
-    hpBand.position.set(0, 0.4, 0);
-    hpBand.rotation.z = Math.PI;
+    // DJ Studio Monitoring Headphones (arch oriented UP over the cap, connecting cleanly to ear cups)
+    const hpBand = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.022, 12, 32, Math.PI), headphoneMat);
+    hpBand.position.set(0, 0.305, 0);
+    hpBand.scale.set(1.0, 1.56, 1.0);
     this.djHead.add(hpBand);
 
     const earCupL = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 16), headphoneMat);
     earCupL.rotation.z = Math.PI / 2;
-    earCupL.position.set(-0.21, 0.26, 0);
+    earCupL.position.set(-0.20, 0.26, 0);
     const earCupR = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 16), headphoneMat);
     earCupR.rotation.z = Math.PI / 2;
-    earCupR.position.set(0.21, 0.26, 0);
+    earCupR.position.set(0.20, 0.26, 0);
     this.djHead.add(earCupL, earCupR);
 
     // Cyberpunk Visor Shades
