@@ -27,6 +27,10 @@ JMF Radio scans a local music directory, serves audio over HTTP range requests (
 
 The background is a real-time Three.js scene (DJ booth, animated crowd, bar area, lighting rig, and audio-reactive screens) with 9 camera presets, 4 color palettes, lighting controls, and a `High Graphics (Bloom & Reflections)` quality toggle (persisted in `localStorage`, defaults to `low` on screens `<= 820px`).
 
+## Live preview
+
+![JMF Radio 3D club full view](public/club-preview.png)
+
 ## Quick start
 
 Requirements: Node.js 18+ and npm 9+.
