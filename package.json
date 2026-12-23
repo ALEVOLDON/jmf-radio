@@ -1,6 +1,6 @@
 {
   "name": "virtual-dj-radio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "3D Virtual DJ Room with 24/7 Local Music Radio Stream",
   "main": "server.js",
   "type": "module",
