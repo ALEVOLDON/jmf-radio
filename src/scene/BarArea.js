@@ -237,14 +237,14 @@ export class BarArea {
       thigh.position.y = -0.2;
       legGroup.add(thigh);
 
-      // Knee & Shin
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.38, 14), pantsMat);
-      shin.position.y = -0.56;
+      // Knee & Shin (grounded cleanly on floor y=0.00 while keeping torso above bar counter)
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.48, 14), pantsMat);
+      shin.position.y = -0.61;
       legGroup.add(shin);
 
       // Polished Club Oxford Shoe
       const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), shoeMat);
-      shoe.position.set(0, -0.76, 0.04);
+      shoe.position.set(0, -0.86, 0.04);
       legGroup.add(shoe);
 
       return legGroup;

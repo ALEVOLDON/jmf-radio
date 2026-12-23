@@ -74,12 +74,12 @@ export class DJCharacter {
     legsMesh.castShadow = true;
     this.group.add(legsMesh);
 
-    // Front facade panel with DJ Logo
+    // Front facade panel flush with floor (y=0) and tabletop bottom (y=0.99)
     const facade = new THREE.Mesh(
-      new THREE.BoxGeometry(3.4, 0.9, 0.04),
+      new THREE.BoxGeometry(3.4, 0.99, 0.04),
       new THREE.MeshStandardMaterial({ color: 0x0d0e16, roughness: 0.5 })
     );
-    facade.position.set(0, 0.525, 0.65);
+    facade.position.set(0, 0.495, 0.65);
     this.group.add(facade);
   }
 
@@ -249,9 +249,9 @@ export class DJCharacter {
   }
 
   createDJAvatar() {
-    // Stylized Cyber / Lo-Fi DJ Character standing cleanly behind the booth (table back edge is z = -0.70)
+    // Stylized Cyber / Lo-Fi DJ Character standing cleanly behind the booth and grounded on floor
     const djGroup = new THREE.Group();
-    djGroup.position.set(0, 0, -1.0);
+    djGroup.position.set(0, -0.06, -1.0);
 
     // Materials
     const hoodieMat = new THREE.MeshStandardMaterial({
@@ -696,7 +696,7 @@ export class DJCharacter {
     // 1. GLOWING STAGE HALO ARCH BEHIND DJ (Y = 2.3)
     // ==========================================
     const haloGroup = new THREE.Group();
-    haloGroup.position.set(0, 2.3, 0);
+    haloGroup.position.set(0, 2.4, 0);
 
     // Outer Aluminum Truss Ring
     const trussRing = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.04, 12, 48), metalMat);
@@ -722,8 +722,8 @@ export class DJCharacter {
 
     for (let i = 0; i < 8; i++) {
       const angle = (i / 8) * Math.PI * 2;
-      const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.04, 0.9, 8), rayMat.clone());
-      ray.position.set(Math.cos(angle) * 2.3, Math.sin(angle) * 2.3, 0);
+      const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.04, 0.55, 8), rayMat.clone());
+      ray.position.set(Math.cos(angle) * 2.12, Math.sin(angle) * 2.12, 0);
       ray.rotation.z = angle + Math.PI / 2;
       haloGroup.add(ray);
       this.haloRays.push(ray);

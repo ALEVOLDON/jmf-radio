@@ -97,7 +97,7 @@ export class DanceFloor {
 
   buildFullDancer(x, z, outfitColor, skinColor, style, speed, seed) {
     const dancerGroup = new THREE.Group();
-    dancerGroup.position.set(x, 0, z);
+    dancerGroup.position.set(x, -0.04, z);
     dancerGroup.rotation.y = Math.PI + (Math.random() - 0.5) * 1.1;
 
     // Materials
@@ -422,7 +422,7 @@ export class DanceFloor {
       style,
       speed,
       seed,
-      baseY: 0
+      baseY: -0.04
     };
   }
 
@@ -459,9 +459,9 @@ export class DanceFloor {
       const phase = time * spd + d.seed;
       const bounceIntensity = isPlaying ? (0.08 + bass * 0.16 + beat * 0.2) : 0.02;
 
-      // Vertical Bounce & Jump
+      // Vertical Bounce & Jump starting cleanly from the LED tile top (baseY = -0.04 -> world minY = 0.04)
       const verticalHop = Math.abs(Math.sin(phase)) * bounceIntensity;
-      d.group.position.y = verticalHop;
+      d.group.position.y = d.baseY + verticalHop;
 
       // Hip Dip & Knee Flexion (Knees bend as body dips)
       const kneeBend = (1.0 - Math.abs(Math.sin(phase))) * (0.2 + bass * 0.4);
