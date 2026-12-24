@@ -267,7 +267,7 @@ export class DJCharacter {
       ctx.fillStyle = isMain ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.015)';
       ctx.fillRect(cx - 42, 68, 84, 330);
 
-      ctx.fillStyle = idx === 0 ? '#00f0ff' : (idx === 3 ? '#ff007f' : '#8a92aa');
+      ctx.fillStyle = idx === 0 ? '#ff007f' : (idx === 3 ? '#00f0ff' : '#8a92aa');
       ctx.font = 'bold 13px monospace';
       ctx.textAlign = 'center';
       ctx.fillText(label, cx, 86);
@@ -324,13 +324,14 @@ export class DJCharacter {
       ctx.lineTo(tx, 462 + h / 2);
       ctx.stroke();
     }
-    ctx.fillStyle = '#00f0ff';
+    // Mixer is rotated 180° (facing DJ at -Z): local left (+X in world) = Deck B, local right (-X in world) = Deck A
+    ctx.fillStyle = '#ff007f';
     ctx.font = 'bold 13px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText('A', 132, 453);
-    ctx.fillStyle = '#ff007f';
+    ctx.fillText('B', 132, 453);
+    ctx.fillStyle = '#00f0ff';
     ctx.textAlign = 'left';
-    ctx.fillText('B', 380, 453);
+    ctx.fillText('A', 380, 453);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -491,6 +492,8 @@ export class DJCharacter {
       const accentGlowMat = new THREE.MeshBasicMaterial({ color: accentHex });
       const deckGroup = new THREE.Group();
       deckGroup.position.set(x, TABLE_TOP_Y, 0);
+      // Orient turntable controls (Start/Stop, Cue, Pitch) toward DJ standing at -Z
+      deckGroup.rotation.y = Math.PI;
 
       // 4 rubber isolation feet resting cleanly on table top
       const footGeos = [[-0.38, -0.36], [0.38, -0.36], [-0.38, 0.36], [0.38, 0.36]].map(([fx, fz]) => {
@@ -671,10 +674,13 @@ export class DJCharacter {
       powerDot.position.set(-0.37, 0.098, 0.16);
       deckGroup.add(powerDot);
 
-      // Front badge strip
+      // Front & rear accent badge strips (visible to both DJ and audience)
       const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.008, 0.008), accentGlowMat);
       frontStripe.position.set(0.0, 0.056, 0.442);
       deckGroup.add(frontStripe);
+      const rearStripe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.008, 0.008), accentGlowMat);
+      rearStripe.position.set(0.0, 0.056, -0.442);
+      deckGroup.add(rearStripe);
 
       this.group.add(deckGroup);
       this.turntables.push({ group: deckGroup, vinyl: vinylGroup });
@@ -683,9 +689,10 @@ export class DJCharacter {
     createDeck(-1.0); // Left Turntable (Deck A / Cyan)
     createDeck(1.0);  // Right Turntable (Deck B / Magenta)
 
-    // Central DJ Mixer (Pioneer DJM-A9 inspired)
+    // Central DJ Mixer (Pioneer DJM-A9 inspired) — oriented toward DJ at -Z
     const mixerGroup = new THREE.Group();
     mixerGroup.position.set(0, TABLE_TOP_Y, 0);
+    mixerGroup.rotation.y = Math.PI;
 
     // 4 rubber isolation feet
     const mFootGeos = [[-0.36, -0.38], [0.36, -0.38], [-0.36, 0.38], [0.36, 0.38]].map(([fx, fz]) => {
@@ -804,7 +811,8 @@ export class DJCharacter {
     const cueMatPink = new THREE.MeshBasicMaterial({ color: 0xff007f });
     const cueMatAmber = new THREE.MeshBasicMaterial({ color: 0xffb300 });
     for (let i = 0; i < 4; i++) {
-      const mat = i === 0 ? cueMatCyan : (i === 3 ? cueMatPink : bezelMat);
+      // Mixer faces DJ (-Z): i=0 aligns with Deck B (+X in world), i=3 with Deck A (-X in world)
+      const mat = i === 0 ? cueMatPink : (i === 3 ? cueMatCyan : bezelMat);
       const cueBtn = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.022), mat);
       cueBtn.position.set(chXs[i], 0.088, 0.25);
       mixerGroup.add(cueBtn);
@@ -845,24 +853,147 @@ export class DJCharacter {
     this.group.add(mixerGroup);
   }
 
+  createLaptopKeyboardTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 320;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#181a24';
+    ctx.fillRect(0, 0, 512, 320);
+
+    // Subtle speaker grilles on sides
+    ctx.fillStyle = '#0e1018';
+    ctx.fillRect(14, 24, 24, 152);
+    ctx.fillRect(474, 24, 24, 152);
+
+    // Backlit chiclet key rows
+    for (let row = 0; row < 5; row++) {
+      const cols = row === 4 ? 8 : 13;
+      const kw = (412 - (cols - 1) * 4) / cols;
+      const ky = 26 + row * 31;
+      for (let col = 0; col < cols; col++) {
+        const kx = 50 + col * (kw + 4);
+        ctx.fillStyle = '#0c0d14';
+        ctx.fillRect(kx, ky, kw, 25);
+        ctx.strokeStyle = row === 4 ? 'rgba(255,0,127,0.45)' : 'rgba(0,240,255,0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(kx + 1, ky + 1, kw - 2, 23);
+      }
+    }
+
+    // Trackpad
+    ctx.fillStyle = '#12141e';
+    ctx.fillRect(178, 198, 156, 102);
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(178, 198, 156, 102);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  createLaptopLidTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 320;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#181b26';
+    ctx.fillRect(0, 0, 512, 320);
+
+    // Brushed aluminum horizontal lines
+    for (let y = 0; y < 320; y += 3) {
+      ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(0, y, 512, 1);
+    }
+
+    // Neon rim border
+    ctx.strokeStyle = 'rgba(0,240,255,0.5)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(20, 20, 472, 280);
+
+    // Illuminated brand crest facing the audience
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#00f0ff';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#e8fbff';
+    ctx.font = 'bold 68px sans-serif';
+    ctx.fillText('JMF', 256, 150);
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#ff007f';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('RADIO • LIVE', 256, 208);
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   createLaptop() {
-    // Laptop on ergonomic angled DJ stand (Right corner)
+    const TABLE_TOP_Y = 1.11;
+    // Stand sits cleanly on the right edge of the tabletop (no overlap with right deck ending at x=1.47)
+    // and angles the laptop screen directly toward the DJ at (0, 1.7, -1.0).
     const laptopGroup = new THREE.Group();
-    laptopGroup.position.set(1.56, 1.25, -0.32);
-    laptopGroup.rotation.y = -Math.PI / 6;
+    laptopGroup.position.set(1.66, TABLE_TOP_Y, 0.04);
+    laptopGroup.rotation.y = Math.atan2(-1.66, -1.04); // ≈ -2.13 rad: local +Z faces DJ
 
-    // Laptop Stand
-    const standMat = new THREE.MeshStandardMaterial({ color: 0x222233, metalness: 0.8 });
-    const standPole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 16), standMat);
-    standPole.position.y = -0.1;
-    laptopGroup.add(standPole);
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x202332, metalness: 0.88, roughness: 0.25 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x2b2e3d, metalness: 0.72, roughness: 0.28 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x0b0c12, roughness: 0.85, metalness: 0.1 });
 
-    // Laptop Base
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x333544, metalness: 0.7, roughness: 0.3 });
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.02, 0.38), baseMat);
-    laptopGroup.add(base);
+    // Heavy flat base plate resting cleanly on tabletop (y = 0..0.016)
+    const standBase = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.016, 0.24), standMat);
+    standBase.position.set(0, 0.008, -0.02);
+    standBase.castShadow = true;
+    standBase.receiveShadow = true;
+    laptopGroup.add(standBase);
 
-    // Laptop Screen with Dynamic Live Waveform Canvas
+    // Angled riser neck lifting the laptop clear above the turntable deck
+    const standNeck = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.28, 0.032), standMat);
+    standNeck.position.set(0, 0.135, -0.06);
+    standNeck.rotation.x = 0.22;
+    standNeck.castShadow = true;
+    laptopGroup.add(standNeck);
+
+    // Tilted aluminum laptop tray + front retention lip
+    const trayGroup = new THREE.Group();
+    trayGroup.position.set(0, 0.25, 0.02);
+    trayGroup.rotation.x = 0.24; // slightly angled down toward DJ for ergonomics
+
+    const trayPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 0.30), standMat);
+    trayPlate.position.set(0, -0.014, 0);
+    trayGroup.add(trayPlate);
+
+    // Front retention stoppers so laptop rests firmly on tray
+    for (const sx of [-0.15, 0.15]) {
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.028, 0.014), rubberMat);
+      lip.position.set(sx, 0.004, 0.165);
+      trayGroup.add(lip);
+    }
+
+    // Laptop Base with backlit keyboard & trackpad facing up toward DJ
+    const kbTex = this.createLaptopKeyboardTexture();
+    const laptopBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.50, 0.018, 0.32),
+      [
+        baseMat,
+        baseMat,
+        new THREE.MeshStandardMaterial({ map: kbTex, emissiveMap: kbTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.28, roughness: 0.35, metalness: 0.4 }),
+        baseMat,
+        baseMat,
+        baseMat
+      ]
+    );
+    laptopBase.position.set(0, 0.001, 0);
+    laptopBase.castShadow = true;
+    trayGroup.add(laptopBase);
+
+    // Laptop Screen Lid (hinged at rear edge z = -0.155, angled comfortably toward DJ)
     this.laptopCanvas = document.createElement('canvas');
     this.laptopCanvas.width = 512;
     this.laptopCanvas.height = 256;
@@ -870,17 +1001,33 @@ export class DJCharacter {
 
     this.laptopTexture = new THREE.CanvasTexture(this.laptopCanvas);
     const screenMat = new THREE.MeshBasicMaterial({ map: this.laptopTexture });
+    const lidTex = this.createLaptopLidTexture();
 
-    const screenHousing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.02), baseMat);
-    screenHousing.position.set(0, 0.17, -0.18);
-    screenHousing.rotation.x = -Math.PI / 10;
-    laptopGroup.add(screenHousing);
+    const lidPivot = new THREE.Group();
+    lidPivot.position.set(0, 0.01, -0.155);
+    lidPivot.rotation.x = -0.34; // lean lid slightly back so screen faces DJ's eyes
 
-    const screenDisplay = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.32), screenMat);
-    screenDisplay.position.set(0, 0.17, -0.168);
-    screenDisplay.rotation.x = -Math.PI / 10;
-    laptopGroup.add(screenDisplay);
+    const screenHousing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.50, 0.32, 0.016),
+      [
+        baseMat,
+        baseMat,
+        baseMat,
+        baseMat,
+        baseMat,
+        new THREE.MeshStandardMaterial({ map: lidTex, emissiveMap: lidTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.35, roughness: 0.32, metalness: 0.55 })
+      ]
+    );
+    screenHousing.position.set(0, 0.16, 0);
+    screenHousing.castShadow = true;
+    lidPivot.add(screenHousing);
 
+    const screenDisplay = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.275), screenMat);
+    screenDisplay.position.set(0, 0.16, 0.009);
+    lidPivot.add(screenDisplay);
+
+    trayGroup.add(lidPivot);
+    laptopGroup.add(trayGroup);
     this.group.add(laptopGroup);
   }
 
@@ -1204,9 +1351,10 @@ export class DJCharacter {
       });
     }
 
-    // 2. Animate Mixer Crossfader position
+    // 2. Animate Mixer Crossfader position (mixer is rotated 180° to face DJ at -Z,
+    //    so Deck A (-X in world) is +X locally and Deck B (+X in world) is -X locally)
     if (this.xFader && audioAnalysis && audioAnalysis.crossfadeProgress !== undefined) {
-      const targetX = (audioAnalysis.crossfadeProgress - 0.5) * 0.3;
+      const targetX = (0.5 - audioAnalysis.crossfadeProgress) * 0.3;
       this.xFader.position.x = THREE.MathUtils.lerp(this.xFader.position.x, targetX, 0.1);
     }
 
@@ -1255,13 +1403,14 @@ export class DJCharacter {
     }
 
     // 6. Mixer VU-Meter LEDs animation (4 cols x 8 segs via InstancedMesh)
+    //    Mixer faces DJ (-Z): cols 0-1 are Deck B (+X world), cols 2-3 are Deck A (-X world)
     if (this.vuInstanced) {
       const cf = (audioAnalysis && audioAnalysis.crossfadeProgress !== undefined) ? audioAnalysis.crossfadeProgress : 0.5;
       const colLevels = [
-        Math.min(1, bass * 1.15 * (1 - cf * 0.45)),
-        Math.min(1, mids * 1.25 * (1 - cf * 0.35)),
+        Math.min(1, (bass * 0.7 + treble * 0.55) * (0.65 + cf * 0.35)),
         Math.min(1, mids * 1.25 * (0.65 + cf * 0.35)),
-        Math.min(1, (bass * 0.7 + treble * 0.55) * (0.65 + cf * 0.35))
+        Math.min(1, mids * 1.25 * (1 - cf * 0.35)),
+        Math.min(1, bass * 1.15 * (1 - cf * 0.45))
       ];
       let idx = 0;
       for (let c = 0; c < 4; c++) {
