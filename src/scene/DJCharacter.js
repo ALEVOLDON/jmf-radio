@@ -1523,6 +1523,21 @@ export class DJCharacter {
 
     backdropGroup.add(haloGroup);
 
+    // Support legs & floor plates anchoring the Halo Arch cleanly to y = 0
+    // At x = ±1.35 on a ring of radius 1.9 centered at y = 2.4, arch height is 2.4 - sqrt(1.9^2 - 1.35^2) ≈ 1.063
+    for (const side of [-1, 1]) {
+      const legX = side * 1.35;
+      const haloLeg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.08, 0.08), metalMat);
+      haloLeg.position.set(legX, 0.54, 0);
+      haloLeg.castShadow = true;
+      backdropGroup.add(haloLeg);
+
+      const haloFoot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.22), metalMat);
+      haloFoot.position.set(legX, 0.02, 0);
+      haloFoot.receiveShadow = true;
+      backdropGroup.add(haloFoot);
+    }
+
     // ==========================================
     // 2. MODULAR SYNTH & AUDIO RACK TOWERS (LEFT & RIGHT)
     // ==========================================
@@ -1609,8 +1624,10 @@ export class DJCharacter {
     createSynthRackTower(2.1, -Math.PI / 6);
 
     // ==========================================
-    // 3. MATRIX STROBE BLINDER ARRAY (CENTER BACKDROP)
+    // 3. MATRIX STROBE BLINDER ARRAY (CENTER BACKDROP + GROUNDED TRUSS FRAME)
     // ==========================================
+    const blinderFrameZ = -0.38;
+    const blinderZ = -0.30;
     const blinderMat = new THREE.MeshStandardMaterial({
       color: 0xffe066,
       emissive: 0xffe066,
@@ -1619,10 +1636,47 @@ export class DJCharacter {
       metalness: 0.9
     });
 
+    // Vertical support uprights grounded from y = 0 to y = 2.66 with floor base plates
+    for (const col of [-1, 0, 1]) {
+      const px = col * 0.65;
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.055, 2.66, 0.055), metalMat);
+      upright.position.set(px, 1.33, blinderFrameZ);
+      upright.castShadow = true;
+      backdropGroup.add(upright);
+
+      const footPlate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.16), metalMat);
+      footPlate.position.set(px, 0.0175, blinderFrameZ);
+      footPlate.receiveShadow = true;
+      backdropGroup.add(footPlate);
+    }
+
+    // Horizontal crossbars tying both rows of blinders together
+    for (let row = 0; row < 2; row++) {
+      const rowY = 1.8 + row * 0.65;
+      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.055, 0.055), metalMat);
+      crossbar.position.set(0, rowY, blinderFrameZ);
+      crossbar.castShadow = true;
+      backdropGroup.add(crossbar);
+    }
+
+    // Short rear tie-bars anchoring the blinder uprights directly to the lower arc of trussRing (z = 0)
+    // On ring R = 1.9 centered at y = 2.4: y = 0.615 at x = ±0.65, and y = 0.50 at x = 0.
+    for (const [tx, ty] of [[-0.65, 0.615], [0, 0.50], [0.65, 0.615]]) {
+      const tieBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.38), metalMat);
+      tieBar.position.set(tx, ty, -0.19);
+      backdropGroup.add(tieBar);
+    }
+
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 3; col++) {
         const bGroup = new THREE.Group();
-        bGroup.position.set((col - 1) * 0.65, 1.8 + row * 0.65, -0.3);
+        bGroup.position.set((col - 1) * 0.65, 1.8 + row * 0.65, blinderZ);
+
+        // Rear mounting bracket attaching housing to the crossbar
+        const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.08, 8), metalMat);
+        bracket.rotation.x = Math.PI / 2;
+        bracket.position.z = -0.06;
+        bGroup.add(bracket);
 
         const housing = new THREE.Mesh(
           new THREE.CylinderGeometry(0.18, 0.22, 0.15, 6),
