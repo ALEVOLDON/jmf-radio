@@ -1,0 +1,35 @@
+# JMF Radio — Persistent Project Memory
+
+Last updated: 2026-12-24
+
+## Production Device (Termux Box)
+- **Active SSH**: `192.168.0.103:8022` (user `u0_a140`, key `~/.ssh/id_rsa`, `BatchMode=yes`).
+- **Fallback IPs seen in `~/.ssh/known_hosts`**: `192.168.0.100:8022`, `192.168.0.101:8022`.
+- **App directory**: `/data/data/com.termux/files/home/jmf-radio` (`~/jmf-radio`, no `.git` repo inside).
+- **Files on device**: `.env`, `server.js`, `public/`, `dist/`, `node_modules/`, `package.json`, `package-lock.json`, `genre_library_cache.json`.
+- **Backup on device**: `~/jmf-radio-backup-20261223.tar.gz`.
+- **PM2 services**:
+  - `jmf-radio` (id `3`) — main app serving port `3000`.
+  - `jmf-tunnel` (id `4`) — stopped.
+  - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `pm2-logrotate`.
+- **Last deployed bundle**: `index-LLx7A-Y0.js` (2026-12-24, commit `ef3f2d9`).
+
+## Architecture Facts Verified from Source
+- `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
+- `public/sw.js`: cache name `jmf-radio-shell-v2` (max `60` entries), skips `/api/*` and `*.glb`, network-first for navigation, stale-while-revalidate for static assets.
+- `vite.config.js`: dev server port `5173`, proxies `/api` and `/public` to `http://localhost:3000`.
+- `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.
+
+## Recent Changes & Decisions
+- `ef3f2d9` (`2026-12-24`): Fixed DJ "egg-head" silhouette in `src/scene/DJCharacter.js`:
+  - `cranium`: `BoxGeometry(0.34, 0.26, 0.32)` at `y = 0.23` (top `0.36`, was `0.42`).
+  - `capDome`: radius `0.205`, `y = 0.345`, `scale.set(1.0, 0.65, 1.0)` (top `0.478`, was `0.605`).
+  - `capBrim`: `y = 0.35`, `z = -0.21`.
+  - `hpBand`: radius `0.21`, `y = 0.295`, `scale.set(1.0, 1.02, 1.0)` (was `scale.y = 1.56`, top `~0.675` -> `~0.531`).
+
+## Gotchas
+- `ANALYSIS.md` and `docs/*AUDIT*.md` (dated August 2026) are outdated relative to `v1.1.0` (they predate `server.js` auth/cover cache/deduped `/api/skip`, `.gitignore` of `genre_library_cache.json`, and modular `src/styles/_*.css`). Verify against current code before acting on them.
+- Browser Service Worker (`public/sw.js`) or HTTP cache may serve an old bundle after deploy; remind the user to hard-refresh (`Ctrl+F5`) or bump `CACHE_NAME` when shipping breaking asset changes.
+- `deploy-termux` script (`deploy.ps1`) replaces **only** `dist/` — if `server.js` or `public/` changed, deploy them separately.
+- Windows PowerShell 5.1 does not support `&&` or `||`; chain commands with `;` and check `$LASTEXITCODE`.
+- When running `ssh ... 'curl ... | grep ...'` from PowerShell, wrap the remote command in single quotes so PowerShell does not parse pipes or quotes.

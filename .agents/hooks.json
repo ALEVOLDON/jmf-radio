@@ -1,0 +1,25 @@
+{
+  "jmf-session-context": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/session_reminder.js",
+        "timeout": 10
+      }
+    ]
+  },
+  "jmf-safety-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/safety_gate.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
