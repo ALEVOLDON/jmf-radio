@@ -12,7 +12,7 @@ Last updated: 2026-12-24
   - `jmf-radio` (id `3`) — main app serving port `3000`.
   - `jmf-tunnel` (id `4`) — stopped.
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `pm2-logrotate`.
-- **Last deployed bundle**: `index-B6L6TIFL.js` (2026-12-24, commit `8800980`).
+- **Last deployed bundle**: `index-CKIm6E0i.js` (2026-12-24, commit `71448ac`).
 
 ## Architecture Facts Verified from Source
 - `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
@@ -21,6 +21,7 @@ Last updated: 2026-12-24
 - `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.
 
 ## Recent Changes & Decisions
+- `71448ac` (`2026-12-24`): Fixed 6 geometry/animation bugs in `src/scene/SoundSystem.js`: linear cone excursion (removed `1.84x` surround inflation), `DoubleSide` + backing plates on open woofer cones and horn, proper cone-to-surround seating, sub-bass bin driver spacing (`r = 0.26` at `x = ±0.47`) & recessed port ring (`r = 0.075`), moved recessed LED EQ bars proud of cabinet (`z = 0.568`, mirrored inner edge), added horn lip, flipped tweeter phase plug taper outward, and placed side badges on both faces.
 - `8800980` (`2026-12-24`): Rotated turntables and DJM-A9 mixer `180°` (`rotation.y = Math.PI`) to face the DJ at `-Z` while keeping Deck A (Cyan, world `-X`) and Deck B (Magenta, world `+X`) aligned across faceplate labels, `CUE` buttons, crossfader direction (`0.5 - crossfadeProgress`), and VU meter columns. Rebuilt laptop stand cleanly on the right edge (`x = 1.66, y = 1.11, z = 0.04`) angled toward the DJ with backlit keyboard and audience-facing `JMF` lid crest.
 - `c8d72e8` (`2026-12-24`): Upgraded DJ booth, direct-drive turntables, and DJM-A9-style mixer in `src/scene/DJCharacter.js` with procedural `CanvasTexture`s (`createBoothFacadeTexture`, `createVinylTexture`, `createStrobeTexture`, `createMixerFaceplateTexture`, `createBeatFxScreenTexture`), S-shaped `TubeGeometry` tonearms, and live 32-segment `InstancedMesh` VU meters (`this.vuInstanced`, replacing dead `this.vuLeds` loop). Shifted laptop stand to `x = 1.56, z = -0.32` to clear the right turntable.
 - `ef3f2d9` (`2026-12-24`): Fixed DJ "egg-head" silhouette in `src/scene/DJCharacter.js`:
