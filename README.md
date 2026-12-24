@@ -42,9 +42,9 @@ Edit `.env`:
 
 ```env
 PORT=3000
-MUSIC_DIR=D:\Soundcloud
+MUSIC_DIR=/path/to/music
 # Optional: require x-dj-key for remote skip/prev/genre/rescan requests
-DJ_PASSWORD=change-me
+# DJ_PASSWORD=your-password
 ```
 
 Build and run:
