@@ -685,94 +685,316 @@ export class Room {
     this.neonElements.push(eqNeonMat);
   }
 
+  createVipLeatherTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#1b1426';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle diamond-tufted leather stitching
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.lineWidth = 2;
+    for (let x = -256; x < 512; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 256, 256);
+      ctx.moveTo(x + 256, 0);
+      ctx.lineTo(x, 256);
+      ctx.stroke();
+    }
+
+    // Tuft buttons at intersections
+    ctx.fillStyle = '#0e0a14';
+    for (let y = 24; y < 256; y += 48) {
+      for (let x = 24; x < 256; x += 48) {
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  createVipRugTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#140f1d';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle plush woven grain
+    for (let i = 0; i < 600; i++) {
+      const rx = (i * 73) % 512;
+      const ry = (i * 137) % 512;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.02)' : 'rgba(157, 78, 221, 0.03)';
+      ctx.fillRect(rx, ry, 18, 2);
+    }
+
+    // Inner gold/neon art-deco border
+    ctx.strokeStyle = 'rgba(255, 208, 0, 0.55)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(20, 20, 472, 472);
+    ctx.strokeStyle = 'rgba(255, 0, 127, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(34, 34, 444, 444);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   createVIPLounge() {
-    // VIP Section located on the left side (x = -7.5, z = 3.5)
+    // VIP Section located on the left side (x = -7.5, z = 3.5), facing dancefloor (+X in world)
     const vipGroup = new THREE.Group();
     vipGroup.position.set(-7.5, 0, 3.5);
-    vipGroup.rotation.y = Math.PI / 2; // Facing towards the dance floor
+    vipGroup.rotation.y = Math.PI / 2;
 
+    const RUG_TOP = 0.024;
+    const leatherTex = this.createVipLeatherTexture();
     const leatherMat = new THREE.MeshStandardMaterial({
+      map: leatherTex,
+      roughness: 0.45,
+      metalness: 0.2
+    });
+    const leatherSolidMat = new THREE.MeshStandardMaterial({
       color: 0x16121f,
       roughness: 0.5,
       metalness: 0.2
     });
     const cushionMat = new THREE.MeshStandardMaterial({
       color: 0x9d4edd,
-      roughness: 0.6
+      roughness: 0.65
     });
-
-    // 1. Large L-shaped Modular Sectional Sofa
-    const bench1 = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.45, 1.1), leatherMat);
-    bench1.position.set(0, 0.225, 0);
-    bench1.castShadow = true;
-    bench1.receiveShadow = true;
-    vipGroup.add(bench1);
-
-    const back1 = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 0.35), leatherMat);
-    back1.position.set(0, 0.8, -0.4);
-    vipGroup.add(back1);
-
-    const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.7, 1.1), leatherMat);
-    arm1.position.set(-2.0, 0.6, 0);
-    vipGroup.add(arm1);
-
-    for (let c = 0; c < 4; c++) {
-      const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.18), cushionMat);
-      cushion.position.set(-1.4 + c * 0.9, 0.55, -0.25);
-      cushion.rotation.x = -Math.PI / 16;
-      vipGroup.add(cushion);
-    }
-
-    // 2. Second Facing Sofa
-    const bench2 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.45, 1.1), leatherMat);
-    bench2.position.set(0, 0.225, 2.4);
-    bench2.castShadow = true;
-    vipGroup.add(bench2);
-
-    const back2 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.9, 0.35), leatherMat);
-    back2.position.set(0, 0.8, 2.8);
-    vipGroup.add(back2);
-
-    // 3. Sleek VIP Glass Coffee Table (between sofas)
-    const tableMat = new THREE.MeshPhysicalMaterial({
-      color: 0x111122,
-      transparent: true,
-      opacity: 0.6,
-      roughness: 0.1,
-      metalness: 0.3,
-      transmission: 0.7
+    const cushionAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xff007f,
+      roughness: 0.62
     });
-    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 1.0), tableMat);
-    tableTop.position.set(0, 0.45, 1.2);
-    vipGroup.add(tableTop);
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd4af6a,
+      metalness: 0.92,
+      roughness: 0.22
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x0d0e16,
+      metalness: 0.85,
+      roughness: 0.3
+    });
+    const underGlowMat = new THREE.MeshBasicMaterial({ color: 0xff007f });
+    const velvetMat = new THREE.MeshStandardMaterial({ color: 0x8c1240, roughness: 0.8 });
 
-    const tableBase = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.4, 0.8),
-      new THREE.MeshStandardMaterial({ color: 0x0a0b12, roughness: 0.3, metalness: 0.8 })
+    // 0. Plush VIP Area Rug anchoring the whole lounge zone
+    const rug = new THREE.Mesh(
+      new THREE.BoxGeometry(4.8, RUG_TOP, 3.9),
+      new THREE.MeshStandardMaterial({ map: this.createVipRugTexture(), roughness: 0.9, metalness: 0.05 })
     );
-    tableBase.position.set(0, 0.2, 1.2);
+    rug.position.set(0, RUG_TOP / 2, 1.2);
+    rug.receiveShadow = true;
+    vipGroup.add(rug);
+
+    // Helper: Build a grounded tufted leather VIP sofa with brass feet, under-glow, arms & pillows
+    const buildSofa = (width, zCenter, facingSign, pillowCount) => {
+      const sGroup = new THREE.Group();
+      sGroup.position.set(0, RUG_TOP, zCenter);
+      if (facingSign < 0) sGroup.rotation.y = Math.PI;
+
+      // Short brass feet (y = 0..0.06)
+      for (const fx of [-width / 2 + 0.16, width / 2 - 0.16]) {
+        for (const fz of [-0.42, 0.42]) {
+          const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.025, 0.06, 10), brassMat);
+          foot.position.set(fx, 0.03, fz);
+          sGroup.add(foot);
+        }
+      }
+
+      // Base seat frame + tufted seat cushion (y = 0.06..0.44)
+      const seatBase = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, 1.06), leatherSolidMat);
+      seatBase.position.set(0, 0.17, 0);
+      seatBase.castShadow = true;
+      seatBase.receiveShadow = true;
+      sGroup.add(seatBase);
+
+      const seatTop = new THREE.Mesh(new THREE.BoxGeometry(width - 0.06, 0.16, 1.0), leatherMat);
+      seatTop.position.set(0, 0.36, 0.02);
+      seatTop.castShadow = true;
+      seatTop.receiveShadow = true;
+      sGroup.add(seatTop);
+
+      // Subtle under-sofa neon accent strip
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, 0.022, 0.025), underGlowMat);
+      glow.position.set(0, 0.07, 0.51);
+      sGroup.add(glow);
+
+      // Tufted backrest (y = 0.06..1.04) with brass top cap trim
+      const back = new THREE.Mesh(new THREE.BoxGeometry(width, 0.98, 0.30), leatherMat);
+      back.position.set(0, 0.55, -0.40);
+      back.castShadow = true;
+      sGroup.add(back);
+
+      const backTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.03, 0.32), brassMat);
+      backTrim.position.set(0, 1.04, -0.40);
+      sGroup.add(backTrim);
+
+      // Both armrests (y = 0.06..0.68)
+      for (const side of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 1.06), leatherSolidMat);
+        arm.position.set(side * (width / 2 - 0.12), 0.37, 0);
+        arm.castShadow = true;
+        sGroup.add(arm);
+      }
+
+      // Throw pillows resting cleanly on seatTop top surface (y = 0.44)
+      const usableW = width - 0.9;
+      for (let c = 0; c < pillowCount; c++) {
+        const px = pillowCount === 1 ? 0 : -usableW / 2 + (c / (pillowCount - 1)) * usableW;
+        const pMat = c % 2 === 0 ? cushionMat : cushionAccentMat;
+        const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.14), pMat);
+        pillow.position.set(px, 0.625, -0.18);
+        pillow.rotation.x = -0.22;
+        pillow.castShadow = true;
+        sGroup.add(pillow);
+      }
+
+      vipGroup.add(sGroup);
+    };
+
+    // 1. Rear Main VIP Sofa (z = 0, facing +Z toward coffee table)
+    buildSofa(4.2, 0, 1, 4);
+
+    // 2. Facing VIP Sofa (z = 2.4, facing -Z toward coffee table)
+    buildSofa(3.0, 2.4, -1, 3);
+
+    // 3. Sleek VIP Glass Coffee Table seated flush on rug (y = RUG_TOP)
+    const tableBase = new THREE.Mesh(
+      new THREE.BoxGeometry(2.15, 0.40, 0.80),
+      darkMetalMat
+    );
+    tableBase.position.set(0, RUG_TOP + 0.20, 1.2); // y = 0.024..0.424
+    tableBase.castShadow = true;
+    tableBase.receiveShadow = true;
     vipGroup.add(tableBase);
 
-    // Glowing Neon Table Light on coffee table
-    const tableLampGeo = new THREE.CylinderGeometry(0.08, 0.1, 0.2, 16);
+    const tableTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(2.18, 0.028, 0.83),
+      brassMat
+    );
+    tableTrim.position.set(0, RUG_TOP + 0.12, 1.2);
+    vipGroup.add(tableTrim);
+
+    // 4 short brass risers bridging base (0.424) flush to glass top bottom (0.444)
+    for (const rx of [-0.95, 0.95]) {
+      for (const rz of [0.88, 1.52]) {
+        const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.022, 10), brassMat);
+        riser.position.set(rx, RUG_TOP + 0.41, rz);
+        vipGroup.add(riser);
+      }
+    }
+
+    const tableMat = new THREE.MeshPhysicalMaterial({
+      color: 0x161828,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.08,
+      metalness: 0.35,
+      transmission: 0.55
+    });
+    const tableTopY = RUG_TOP + 0.464; // top surface = 0.488
+    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.044, 1.0), tableMat);
+    tableTop.position.set(0, RUG_TOP + 0.442, 1.2); // bottom = 0.420 (seats on base/risers), top = 0.464
+    vipGroup.add(tableTop);
+
+    const TABLE_TOP_Y = RUG_TOP + 0.464;
+
+    // Brass perimeter edge around glass tabletop
+    for (const sz of [0.70, 1.70]) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.018, 0.018), brassMat);
+      edge.position.set(0, TABLE_TOP_Y - 0.012, sz);
+      vipGroup.add(edge);
+    }
+
+    // Designer glowing cordless table lamp seated flush on tabletop
+    const lampFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.02, 16), brassMat);
+    lampFoot.position.set(0, TABLE_TOP_Y + 0.01, 1.2);
+    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 12), brassMat);
+    lampStem.position.set(0, TABLE_TOP_Y + 0.09, 1.2);
     const tableLampMat = new THREE.MeshStandardMaterial({
       color: 0xff007f,
       emissive: 0xff007f,
-      emissiveIntensity: 0.8,
-      roughness: 0.1
+      emissiveIntensity: 0.85,
+      roughness: 0.18
     });
-    const tableLamp = new THREE.Mesh(tableLampGeo, tableLampMat);
-    tableLamp.position.set(0, 0.58, 1.2);
-    vipGroup.add(tableLamp);
+    const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.105, 0.11, 20), tableLampMat);
+    lampShade.position.set(0, TABLE_TOP_Y + 0.185, 1.2);
+    vipGroup.add(lampFoot, lampStem, lampShade);
     this.vipLights.push(tableLampMat);
 
-    // VIP Neon Sign on left wall
+    // VIP Bottle Service: chrome ice bucket + champagne bottle
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e6f0, metalness: 0.95, roughness: 0.12 });
+    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.085, 0.18, 18), chromeMat);
+    bucket.position.set(-0.62, TABLE_TOP_Y + 0.09, 1.15);
+    const ice = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.102, 0.102, 0.02, 16),
+      new THREE.MeshStandardMaterial({ color: 0xd8f4ff, roughness: 0.25, metalness: 0.1 })
+    );
+    ice.position.set(-0.62, TABLE_TOP_Y + 0.165, 1.15);
+    const champBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.042, 0.18, 12),
+      new THREE.MeshStandardMaterial({ color: 0x163822, roughness: 0.18, metalness: 0.35 })
+    );
+    champBody.position.set(-0.62, TABLE_TOP_Y + 0.18, 1.15);
+    const champNeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.036, 0.10, 12),
+      brassMat
+    );
+    champNeck.position.set(-0.62, TABLE_TOP_Y + 0.32, 1.15);
+    vipGroup.add(bucket, ice, champBody, champNeck);
+
+    // 4 champagne flutes seated cleanly on tabletop
+    const fluteMat = new THREE.MeshStandardMaterial({ color: 0xffe699, transparent: true, opacity: 0.85, roughness: 0.1, metalness: 0.2 });
+    for (const [fx, fz] of [[-0.36, 1.32], [0.42, 1.06], [0.64, 1.28], [0.84, 1.10]]) {
+      const fBase = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.008, 12), chromeMat);
+      fBase.position.set(fx, TABLE_TOP_Y + 0.004, fz);
+      const fStem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.07, 8), chromeMat);
+      fStem.position.set(fx, TABLE_TOP_Y + 0.042, fz);
+      const fBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.012, 0.085, 12), fluteMat);
+      fBowl.position.set(fx, TABLE_TOP_Y + 0.115, fz);
+      vipGroup.add(fBase, fStem, fBowl);
+    }
+
+    // 4. Grounded Feature Backdrop Wall & Framed VIP Neon Sign (replaces floating sign)
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 3.6, 0.14),
+      darkMetalMat
+    );
+    backWall.position.set(0, 1.8, -0.78);
+    backWall.receiveShadow = true;
+    vipGroup.add(backWall);
+
+    for (const rx of [-1.45, -0.72, 0, 0.72, 1.45]) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.04, 3.4, 0.04), brassMat);
+      slat.position.set(rx, 1.75, -0.69);
+      vipGroup.add(slat);
+    }
+
     const vipCanvas = document.createElement('canvas');
     vipCanvas.width = 512;
     vipCanvas.height = 128;
     const vctx = vipCanvas.getContext('2d');
-    vctx.fillStyle = '#05060a';
+    vctx.fillStyle = '#08060f';
     vctx.fillRect(0, 0, 512, 128);
+    vctx.strokeStyle = '#ffd000';
+    vctx.lineWidth = 5;
+    vctx.strokeRect(8, 8, 496, 112);
     vctx.font = '900 48px Orbitron, sans-serif';
     vctx.fillStyle = '#ffd000';
     vctx.shadowColor = '#ffd000';
@@ -782,12 +1004,36 @@ export class Room {
     vctx.fillText('VIP LOUNGE', 256, 64);
 
     const vipTexture = new THREE.CanvasTexture(vipCanvas);
+    vipTexture.colorSpace = THREE.SRGBColorSpace;
     const vipSignMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(2.4, 0.6),
       new THREE.MeshBasicMaterial({ map: vipTexture })
     );
-    vipSignMesh.position.set(0, 3.2, -0.6);
+    vipSignMesh.position.set(0, 2.75, -0.655);
     vipGroup.add(vipSignMesh);
+
+    // 5. VIP Velvet Rope Stanchions along the stage-facing edge (local x = +2.35)
+    const stanchionZs = [-0.2, 1.2, 2.6];
+    for (const sz of stanchionZs) {
+      const stBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 16), brassMat);
+      stBase.position.set(2.35, 0.015, sz);
+      const stPole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.88, 12), brassMat);
+      stPole.position.set(2.35, 0.455, sz);
+      const stBall = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 12), brassMat);
+      stBall.position.set(2.35, 0.91, sz);
+      vipGroup.add(stBase, stPole, stBall);
+    }
+    for (let i = 0; i < stanchionZs.length - 1; i++) {
+      const z1 = stanchionZs[i];
+      const z2 = stanchionZs[i + 1];
+      const ropeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(2.35, 0.80, z1),
+        new THREE.Vector3(2.35, 0.56, (z1 + z2) / 2),
+        new THREE.Vector3(2.35, 0.80, z2)
+      ]);
+      const rope = new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 16, 0.022, 8, false), velvetMat);
+      vipGroup.add(rope);
+    }
 
     this.group.add(vipGroup);
   }
