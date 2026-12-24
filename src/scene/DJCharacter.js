@@ -386,8 +386,8 @@ export class DJCharacter {
     this.djHead.add(neck);
 
     // Cranium & Jaw
-    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.32), skinMat);
-    cranium.position.y = 0.26;
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.32), skinMat);
+    cranium.position.y = 0.23;
 
     const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.26), skinMat);
     jaw.position.set(0, 0.14, 0.04);
@@ -399,17 +399,18 @@ export class DJCharacter {
 
     // DJ Snapback Cap (Turned backwards)
     const capMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, roughness: 0.4 });
-    const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.195, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
-    capDome.position.y = 0.41;
+    const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
+    capDome.position.y = 0.345;
+    capDome.scale.set(1.0, 0.65, 1.0);
     const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.22), capMat);
-    capBrim.position.set(0, 0.41, -0.22);
+    capBrim.position.set(0, 0.35, -0.21);
     capBrim.rotation.x = -Math.PI / 16;
     this.djHead.add(capDome, capBrim);
 
     // DJ Studio Monitoring Headphones (arch oriented UP over the cap, connecting cleanly to ear cups)
-    const hpBand = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.022, 12, 32, Math.PI), headphoneMat);
-    hpBand.position.set(0, 0.305, 0);
-    hpBand.scale.set(1.0, 1.56, 1.0);
+    const hpBand = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.022, 12, 32, Math.PI), headphoneMat);
+    hpBand.position.set(0, 0.295, 0);
+    hpBand.scale.set(1.0, 1.02, 1.0);
     this.djHead.add(hpBand);
 
     const earCupL = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 16), headphoneMat);
