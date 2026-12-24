@@ -12,7 +12,7 @@ Last updated: 2026-12-24
   - `jmf-radio` (id `3`) — main app serving port `3000`.
   - `jmf-tunnel` (id `4`) — stopped.
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `pm2-logrotate`.
-- **Last deployed bundle**: `index-LLx7A-Y0.js` (2026-12-24, commit `ef3f2d9`).
+- **Last deployed bundle**: `index-C6xMS3pG.js` (2026-12-24, commit `c8d72e8`).
 
 ## Architecture Facts Verified from Source
 - `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
@@ -21,6 +21,7 @@ Last updated: 2026-12-24
 - `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.
 
 ## Recent Changes & Decisions
+- `c8d72e8` (`2026-12-24`): Upgraded DJ booth, direct-drive turntables, and DJM-A9-style mixer in `src/scene/DJCharacter.js` with procedural `CanvasTexture`s (`createBoothFacadeTexture`, `createVinylTexture`, `createStrobeTexture`, `createMixerFaceplateTexture`, `createBeatFxScreenTexture`), S-shaped `TubeGeometry` tonearms, and live 32-segment `InstancedMesh` VU meters (`this.vuInstanced`, replacing dead `this.vuLeds` loop). Shifted laptop stand to `x = 1.56, z = -0.32` to clear the right turntable.
 - `ef3f2d9` (`2026-12-24`): Fixed DJ "egg-head" silhouette in `src/scene/DJCharacter.js`:
   - `cranium`: `BoxGeometry(0.34, 0.26, 0.32)` at `y = 0.23` (top `0.36`, was `0.42`).
   - `capDome`: radius `0.205`, `y = 0.345`, `scale.set(1.0, 0.65, 1.0)` (top `0.478`, was `0.605`).
@@ -30,6 +31,6 @@ Last updated: 2026-12-24
 ## Gotchas
 - `ANALYSIS.md` and `docs/*AUDIT*.md` (dated August 2026) are outdated relative to `v1.1.0` (they predate `server.js` auth/cover cache/deduped `/api/skip`, `.gitignore` of `genre_library_cache.json`, and modular `src/styles/_*.css`). Verify against current code before acting on them.
 - Browser Service Worker (`public/sw.js`) or HTTP cache may serve an old bundle after deploy; remind the user to hard-refresh (`Ctrl+F5`) or bump `CACHE_NAME` when shipping breaking asset changes.
-- `deploy-termux` script (`deploy.ps1`) replaces **only** `dist/` — if `server.js` or `public/` changed, deploy them separately.
+- `deploy-termux` script (`deploy.ps1`) replaces **only** `dist/` — if `server.js` or `public/` changed, deploy them separately. Verification polls `http://localhost:3000/` up to 10× (1s interval) because Termux `pm2 restart` needs a moment before Express starts listening.
 - Windows PowerShell 5.1 does not support `&&` or `||`; chain commands with `;` and check `$LASTEXITCODE`.
 - When running `ssh ... 'curl ... | grep ...'` from PowerShell, wrap the remote command in single quotes so PowerShell does not parse pipes or quotes.

@@ -53,8 +53,13 @@ try {
   }
 
   Write-Host "[5/5] Verifying served bundle on remote localhost:3000..."
-  $served = ssh -p $Port -o BatchMode=yes $HostIp 'curl -sS http://localhost:3000/ | grep -oE "index-[A-Za-z0-9_-]+\.js" | head -n 1'
-  $served = ($served | Out-String).Trim()
+  $served = ""
+  for ($attempt = 1; $attempt -le 10; $attempt++) {
+    $raw = ssh -p $Port -o BatchMode=yes $HostIp 'curl -sS http://localhost:3000/ | grep -oE "index-[A-Za-z0-9_-]+\.js" | head -n 1' 2>$null
+    $served = ($raw | Out-String).Trim()
+    if ($served) { break }
+    Start-Sleep -Seconds 1
+  }
   Write-Host "Local bundle : $($localBundle.Name)"
   Write-Host "Served bundle: $served"
   if ($served -ne $localBundle.Name) {
