@@ -214,6 +214,8 @@ export class Room {
 
     const columnLedMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
     this.columnLedMats.push(columnLedMat);
+    const steelTrimMat = new THREE.MeshStandardMaterial({ color: 0x161826, metalness: 0.9, roughness: 0.25 });
+    const brassColMat = new THREE.MeshStandardMaterial({ color: 0xd4af6a, metalness: 0.9, roughness: 0.24 });
 
     columnPositions.forEach(pos => {
       // Main concrete pillar (1.2m wide, 9m tall, 0.8m deep)
@@ -223,12 +225,52 @@ export class Room {
       colMesh.receiveShadow = true;
       this.group.add(colMesh);
 
+      // Architectural steel plinth base & top capital
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 1.32), steelTrimMat);
+      base.position.set(pos.x, 0.225, pos.z);
+      this.group.add(base);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.36, 1.32), steelTrimMat);
+      cap.position.set(pos.x, 8.62, pos.z);
+      this.group.add(cap);
+
+      // Brass mid-height accent collar band
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.05, 1.28), brassColMat);
+      band.position.set(pos.x, 2.6, pos.z);
+      this.group.add(band);
+
       // Recessed vertical RGB LED light slot running up the column
-      const slotX = pos.x < 0 ? pos.x + 0.38 : pos.x - 0.38;
-      const ledSlot = new THREE.Mesh(new THREE.BoxGeometry(0.04, 8.8, 0.08), columnLedMat);
-      ledSlot.position.set(slotX, 4.5, pos.z);
+      const slotX = pos.x < 0 ? pos.x + 0.41 : pos.x - 0.41;
+      const ledSlot = new THREE.Mesh(new THREE.BoxGeometry(0.04, 7.9, 0.08), columnLedMat);
+      ledSlot.position.set(slotX, 4.45, pos.z);
       this.group.add(ledSlot);
     });
+
+    // Architectural wall sconce uplighters / downlighters on wide rear window pillars (x = ±8.5)
+    const sconceBodyMat = new THREE.MeshStandardMaterial({ color: 0x181b2a, metalness: 0.9, roughness: 0.25 });
+    const sconceGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x00f0ff,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.wallWashNeonMats.push(sconceGlowMat);
+
+    for (const wx of [-8.5, 8.5]) {
+      const fixture = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 0.16), sconceBodyMat);
+      fixture.position.set(wx, 4.4, -9.52);
+      this.group.add(fixture);
+
+      const upCone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.8, 16, 1, true), sconceGlowMat);
+      upCone.position.set(wx, 6.0, -9.48);
+      this.group.add(upCone);
+
+      const downCone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.8, 16, 1, true), sconceGlowMat);
+      downCone.rotation.z = Math.PI;
+      downCone.position.set(wx, 2.8, -9.48);
+      this.group.add(downCone);
+    }
 
     // 5. Continuous Floor and Ceiling LED Cove Washers (Скрытая подсветка стен)
     const coveLedMat = new THREE.MeshBasicMaterial({ color: 0xff007f, transparent: true, opacity: 0.85 });
@@ -311,6 +353,19 @@ export class Room {
     trussMesh.castShadow = true;
     this.group.add(trussMesh);
 
+    // Suspension hanger rods anchoring overhead truss grid (top rail y = 8.43) to ceiling (bottom y = 8.80)
+    const hangerGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.42, 6);
+    const hangerPositions = [
+      [-5.5, -2.0], [-5.5, 4.5], [-5.5, 9.8],
+      [5.5, -2.0], [5.5, 4.5], [5.5, 9.8],
+      [-5.5, -7.5], [5.5, -7.5]
+    ];
+    for (const [hx, hz] of hangerPositions) {
+      const hanger = new THREE.Mesh(hangerGeo, trussMat);
+      hanger.position.set(hx, 8.62, hz);
+      this.group.add(hanger);
+    }
+
     // Add Suspended PAR Stage Cans with Glowing Lens rings
     const parMat = new THREE.MeshStandardMaterial({ color: 0x11121a, metalness: 0.9, roughness: 0.3 });
     const lensMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
@@ -338,6 +393,11 @@ export class Room {
       const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), lensMat);
       lens.position.z = 0.23;
       parGroup.add(lens);
+
+      // Mounting clamp bracket connecting PAR can to overhead truss rail (y = 8.13)
+      const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.06), parMat);
+      clamp.position.set(p.x, 8.10, p.z);
+      this.group.add(clamp);
 
       this.group.add(parGroup);
     });
@@ -537,17 +597,49 @@ export class Room {
       pctx.shadowColor = color1;
       pctx.shadowBlur = 15;
       pctx.beginPath();
-      pctx.arc(256, 340, 160, 0, Math.PI * 2);
+      pctx.arc(256, 355, 155, 0, Math.PI * 2);
       pctx.stroke();
 
-      pctx.strokeStyle = color2;
       pctx.lineWidth = 2;
       pctx.beginPath();
+      pctx.arc(256, 355, 112, 0, Math.PI * 2);
+      pctx.stroke();
+
+      // Perspective scanlines / synthwave grid below center ring
+      pctx.strokeStyle = color2;
+      pctx.lineWidth = 2;
+      pctx.shadowColor = color2;
+      pctx.shadowBlur = 10;
+      pctx.beginPath();
       for (let i = 0; i < 12; i++) {
-        pctx.moveTo(96, 440 + i * 16);
-        pctx.lineTo(416, 440 + i * 16);
+        pctx.moveTo(86, 448 + i * 16);
+        pctx.lineTo(426, 448 + i * 16);
       }
       pctx.stroke();
+
+      // Graphic equalizer bars across bottom third
+      for (let b = 0; b < 14; b++) {
+        const bh = 24 + Math.abs(Math.sin(b * 0.65 + title.length)) * 78;
+        pctx.fillStyle = b % 2 === 0 ? color1 : color2;
+        pctx.globalAlpha = 0.75;
+        pctx.fillRect(88 + b * 24, 650 - bh, 14, bh);
+      }
+      pctx.globalAlpha = 1.0;
+
+      // Inner border & corner registration brackets
+      pctx.shadowBlur = 0;
+      pctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      pctx.lineWidth = 2;
+      pctx.strokeRect(24, 24, 464, 720);
+      pctx.strokeStyle = color1;
+      pctx.lineWidth = 4;
+      for (const [cx, cy, dx, dy] of [[24,24,1,1],[488,24,-1,1],[24,744,1,-1],[488,744,-1,-1]]) {
+        pctx.beginPath();
+        pctx.moveTo(cx, cy + dy * 36);
+        pctx.lineTo(cx, cy);
+        pctx.lineTo(cx + dx * 36, cy);
+        pctx.stroke();
+      }
 
       // Poster Typography
       pctx.font = '900 36px Orbitron, sans-serif';
@@ -579,7 +671,7 @@ export class Room {
       poster.rotation.y = rotY;
       this.group.add(poster);
 
-      // Outer illuminated neon frame
+      // Outer illuminated neon frame + dark backing (poster sits proud of backing with zero z-fighting)
       const frameMat = new THREE.MeshBasicMaterial({ color: color1 });
       this.wallWashNeonMats.push(frameMat);
 
@@ -587,15 +679,20 @@ export class Room {
       frameBox.position.set(x + (rotY > 0 ? -0.04 : 0.04), y, z);
       frameBox.rotation.y = rotY;
       this.group.add(frameBox);
+
+      const neonBorder = new THREE.Mesh(new THREE.BoxGeometry(2.14, 3.14, 0.02), frameMat);
+      neonBorder.position.set(x + (rotY > 0 ? -0.055 : 0.055), y, z);
+      neonBorder.rotation.y = rotY;
+      this.group.add(neonBorder);
     };
 
-    // Left Wall Posters
-    createLightbox('UNDERGROUND', 'LIVE ELECTRONIC SETS', -11.72, 4.8, -4.5, Math.PI / 2, '#00f0ff', '#ff007f');
-    createLightbox('ACID MATRIX', 'ANALOG MODULAR SYNTH', -11.72, 4.8, 1.2, Math.PI / 2, '#00ff88', '#ffd700');
+    // Bay 1 (z = -9.2..-2.1, behind stage columns) — clear of LED wall screen & acoustic panels
+    createLightbox('UNDERGROUND', 'LIVE ELECTRONIC SETS', -11.72, 4.6, -4.2, Math.PI / 2, '#00f0ff', '#ff007f');
+    createLightbox('CYBER SESSIONS', 'TOKYO NIGHTS & BASS', 11.72, 4.6, -4.2, -Math.PI / 2, '#ff007f', '#00f0ff');
 
-    // Right Wall Posters
-    createLightbox('CYBER SESSIONS', 'TOKYO NIGHTS & BASS', 11.72, 4.8, -4.5, -Math.PI / 2, '#ff007f', '#00f0ff');
-    createLightbox('DEEP SUB', 'PRO HARDWARE BROADCAST', 11.72, 4.8, 1.2, -Math.PI / 2, '#9d4edd', '#00f0ff');
+    // Bay 3 (z = +7.1..+11.0, toward main stage) — symmetric, no overlap with LED wall screen
+    createLightbox('ACID MATRIX', 'ANALOG MODULAR SYNTH', -11.72, 4.6, 9.0, Math.PI / 2, '#00ff88', '#ffd700');
+    createLightbox('DEEP SUB', 'PRO HARDWARE BROADCAST', 11.72, 4.6, 9.0, -Math.PI / 2, '#9d4edd', '#00f0ff');
   }
 
   createAcousticPanels() {
@@ -605,17 +702,23 @@ export class Room {
       metalness: 0.05
     });
 
+    // Placed cleanly in the rear window-side bay (z = -7.6, clear of both columns and posters)
+    const acFrameMat = new THREE.MeshStandardMaterial({ color: 0x0d0f18, metalness: 0.82, roughness: 0.32 });
     const createPanelGrid = (wallX, rotY) => {
       const panelGroup = new THREE.Group();
+      const backplate = new THREE.Mesh(new THREE.BoxGeometry(3.55, 3.65, 0.04), acFrameMat);
+      backplate.position.set(0, 4.45, -0.04);
+      panelGroup.add(backplate);
+
       for (let row = 0; row < 3; row++) {
-        for (let col = 0; col < 6; col++) {
-          const panel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.12), foamMat);
-          panel.position.set((col - 2.5) * 1.2, 3.0 + row * 1.2, 0);
+        for (let col = 0; col < 3; col++) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.88, 0.12), foamMat);
+          panel.position.set((col - 1) * 1.12, 3.3 + row * 1.15, 0.02);
           panel.rotation.z = (row + col) % 2 === 0 ? 0 : Math.PI / 4;
           panelGroup.add(panel);
         }
       }
-      panelGroup.position.set(wallX, 0, 1);
+      panelGroup.position.set(wallX, 0, -7.6);
       panelGroup.rotation.y = rotY;
       this.group.add(panelGroup);
     };
@@ -633,13 +736,17 @@ export class Room {
     signBacking.position.set(0, 8.0, -9.5);
     this.group.add(signBacking);
 
-    // Neon tubes border
+    // Neon tubes border (full rectangle, stepped slightly proud of signMesh to prevent z-fighting)
     const borderMat = new THREE.MeshBasicMaterial({ color: 0xff0044 });
-    const borderTop = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.05, 0.04), borderMat);
-    borderTop.position.set(0, 8.6, -9.42);
-    const borderBottom = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.05, 0.04), borderMat);
-    borderBottom.position.set(0, 7.4, -9.42);
-    this.group.add(borderTop, borderBottom);
+    const borderTop = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.05, 0.04), borderMat);
+    borderTop.position.set(0, 8.66, -9.41);
+    const borderBottom = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.05, 0.04), borderMat);
+    borderBottom.position.set(0, 7.34, -9.41);
+    const borderLeft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.37, 0.04), borderMat);
+    borderLeft.position.set(-2.575, 8.0, -9.41);
+    const borderRight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.37, 0.04), borderMat);
+    borderRight.position.set(2.575, 8.0, -9.41);
+    this.group.add(borderTop, borderBottom, borderLeft, borderRight);
 
     // Glowing JMF RADIO canvas texture
     const signCanvas = document.createElement('canvas');
@@ -667,17 +774,19 @@ export class Room {
     const signTexture = new THREE.CanvasTexture(signCanvas);
     const signTextMat = new THREE.MeshBasicMaterial({ map: signTexture, transparent: true });
     const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.15), signTextMat);
-    signMesh.position.set(0, 8.0, -9.42);
+    signMesh.position.set(0, 8.0, -9.435);
     this.group.add(signMesh);
 
-    // Decorative wall neon equalizer arches on left wall
+    // Decorative wall neon equalizer bars mounted symmetrically BELOW both LED screens (y = 2.0, z = +0.5..+4.5)
     const eqNeonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
     const eqGeos = [];
-    for (let i = 0; i < 9; i++) {
-      const height = 0.6 + Math.sin(i * 0.7) * 0.9;
-      const g = new THREE.BoxGeometry(0.08, height, 0.05);
-      g.applyMatrix4(new THREE.Matrix4().makeTranslation(-11.7, 6.0, -3 + i * 0.45));
-      eqGeos.push(g);
+    for (const wx of [-11.74, 11.74]) {
+      for (let i = 0; i < 9; i++) {
+        const height = 0.65 + Math.sin(i * 0.7) * 0.45;
+        const g = new THREE.BoxGeometry(0.05, height, 0.14);
+        g.applyMatrix4(new THREE.Matrix4().makeTranslation(wx, 2.0, 0.5 + i * 0.5));
+        eqGeos.push(g);
+      }
     }
     const mergedEqBars = mergeGeometries(eqGeos);
     eqGeos.forEach(g => g.dispose());
@@ -1078,19 +1187,40 @@ export class Room {
     frameRight.position.set(5.35, 4.4, 0);
     stageGroup.add(frameTop, frameBottom, frameLeft, frameRight);
 
-    // 3. Neon Outline Trim
+    // 3. Full Neon Outline Trim around stage screen (stepped slightly proud at z = -0.16 to avoid z-fighting)
     const trimMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(10.7, 0.04, 0.04), trimMat);
-    trim.position.set(0, 7.0, -0.15);
-    stageGroup.add(trim);
+    this.wallWashNeonMats.push(trimMat);
+    const trimTop = new THREE.Mesh(new THREE.BoxGeometry(10.7, 0.04, 0.04), trimMat);
+    trimTop.position.set(0, 7.0, -0.16);
+    const trimBot = new THREE.Mesh(new THREE.BoxGeometry(10.7, 0.04, 0.04), trimMat);
+    trimBot.position.set(0, 1.82, -0.16);
+    const trimLeft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 5.22, 0.04), trimMat);
+    trimLeft.position.set(-5.22, 4.41, -0.16);
+    const trimRight = new THREE.Mesh(new THREE.BoxGeometry(0.04, 5.22, 0.04), trimMat);
+    trimRight.position.set(5.22, 4.41, -0.16);
+    stageGroup.add(trimTop, trimBot, trimLeft, trimRight);
 
-    // 4. Elevated Club Stage Platform at base
+    // 4. Elevated Club Stage Platform with illuminated front nosing & 4 steel support columns
     const stageRiser = new THREE.Mesh(
       new THREE.BoxGeometry(12.0, 0.5, 2.5),
       new THREE.MeshStandardMaterial({ color: 0x0d0e18, metalness: 0.7, roughness: 0.3 })
     );
     stageRiser.position.set(0, 0.25, -1.0);
     stageGroup.add(stageRiser);
+
+    const riserLed = new THREE.Mesh(new THREE.BoxGeometry(12.02, 0.04, 0.04), trimMat);
+    riserLed.position.set(0, 0.48, -2.26);
+    stageGroup.add(riserLed);
+
+    const riserBaseLed = new THREE.Mesh(new THREE.BoxGeometry(12.02, 0.03, 0.04), trimMat);
+    riserBaseLed.position.set(0, 0.025, -2.26);
+    stageGroup.add(riserBaseLed);
+
+    for (const sx of [-5.35, -1.8, 1.8, 5.35]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.12, 0.24), frameMat);
+      col.position.set(sx, 1.04, 0);
+      stageGroup.add(col);
+    }
 
     // 5. Left & Right Neon Wall Banners
     const createNeonBanner = (text, xPos, colorHex) => {
@@ -1109,11 +1239,20 @@ export class Room {
       bCtx.fillText(text, 256, 64);
 
       const bannerTex = new THREE.CanvasTexture(bannerCanvas);
+      const bannerFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(3.72, 1.02, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x0c0e18, metalness: 0.85, roughness: 0.3 })
+      );
+      bannerFrame.position.set(xPos + (xPos < 0 ? -0.045 : 0.045), 7.35, 2.5);
+      bannerFrame.rotation.y = xPos < 0 ? Math.PI / 2 : -Math.PI / 2;
+      this.group.add(bannerFrame);
+
       const bannerMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(3.6, 0.9),
         new THREE.MeshBasicMaterial({ map: bannerTex })
       );
-      bannerMesh.position.set(xPos, 6.2, 3.5);
+      // Positioned cleanly ABOVE the center generative LED wall screen (top edge y = 6.50)
+      bannerMesh.position.set(xPos, 7.35, 2.5);
       bannerMesh.rotation.y = xPos < 0 ? Math.PI / 2 : -Math.PI / 2;
       this.group.add(bannerMesh);
     };
@@ -1523,15 +1662,31 @@ export class Room {
     const screenGeo = new THREE.PlaneGeometry(5.8, 3.2);
     const leftScreenMat = new THREE.MeshBasicMaterial({ map: this.leftWallTex });
     const leftScreen = new THREE.Mesh(screenGeo, leftScreenMat);
-    leftScreen.position.set(-11.72, 5.0, 2.0);
+    leftScreen.position.set(-11.72, 4.9, 2.5);
     leftScreen.rotation.y = Math.PI / 2;
     this.group.add(leftScreen);
 
-    // Frame & Backlight for Left Screen
+    // Frame & Neon Outline for both Generative Wall Screens (centered in bay z = -0.9..+5.9)
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x0a0b12, metalness: 0.9, roughness: 0.2 });
-    const leftFrame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.32, 5.92), frameMat);
-    leftFrame.position.set(-11.76, 5.0, 2.0);
-    this.group.add(leftFrame);
+    const screenNeonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.85 });
+    this.wallWashNeonMats.push(screenNeonMat);
+
+    const addScreenFrame = (frameX, neonX) => {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.32, 5.92), frameMat);
+      frame.position.set(frameX, 4.9, 2.5);
+      this.group.add(frame);
+
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 6.02), screenNeonMat);
+      top.position.set(neonX, 6.58, 2.5);
+      const bot = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 6.02), screenNeonMat);
+      bot.position.set(neonX, 3.22, 2.5);
+      const lft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 3.4, 0.04), screenNeonMat);
+      lft.position.set(neonX, 4.9, -0.49);
+      const rgt = new THREE.Mesh(new THREE.BoxGeometry(0.04, 3.4, 0.04), screenNeonMat);
+      rgt.position.set(neonX, 4.9, 5.49);
+      this.group.add(top, bot, lft, rgt);
+    };
+    addScreenFrame(-11.76, -11.70);
 
     // 2. Right Wall Generative LED Screen (1024x512 Canvas)
     this.rightWallCanvas = document.createElement('canvas');
@@ -1544,14 +1699,11 @@ export class Room {
 
     const rightScreenMat = new THREE.MeshBasicMaterial({ map: this.rightWallTex });
     const rightScreen = new THREE.Mesh(screenGeo, rightScreenMat);
-    rightScreen.position.set(11.72, 5.0, 2.0);
+    rightScreen.position.set(11.72, 4.9, 2.5);
     rightScreen.rotation.y = -Math.PI / 2;
     this.group.add(rightScreen);
 
-    // Frame & Backlight for Right Screen
-    const rightFrame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.32, 5.92), frameMat);
-    rightFrame.position.set(11.76, 5.0, 2.0);
-    this.group.add(rightFrame);
+    addScreenFrame(11.76, 11.70);
 
     // Initialize Wall Flow Particles
     this.wallParticles = [];
