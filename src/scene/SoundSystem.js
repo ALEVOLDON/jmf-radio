@@ -50,7 +50,7 @@ export class SoundSystem {
     baffle.position.set(0, 1.8, 0.55);
     towerGroup.add(baffle);
 
-    // Subwoofer 1 (Bottom 18-inch High-Excursion Cone)
+    // Subwoofer 1 (Bottom 18-inch High-Excursion Cone) — front baffle face is at z = 0.59
     const cone1 = this.createWooferCone(0, 0.95, 0.59, 0.44);
     towerGroup.add(cone1.group);
     this.subCones.push(cone1);
@@ -60,24 +60,38 @@ export class SoundSystem {
     towerGroup.add(cone2.group);
     this.subCones.push(cone2);
 
-    // Funktion-One Style Flared Horn Array (Top)
+    // Funktion-One Style Flared Horn Array (Top) — DoubleSide so inside of flare renders cleanly
     const hornMat = new THREE.MeshStandardMaterial({
       color: 0x9d4edd,
       emissive: 0x9d4edd,
       emissiveIntensity: 0.4,
       roughness: 0.15,
-      metalness: 0.85
+      metalness: 0.85,
+      side: THREE.DoubleSide
     });
     this.hornMaterials.push(hornMat);
 
-    const hornGeo = new THREE.ConeGeometry(0.34, 0.45, 16, 1, true);
+    // Rear dark throat plate flush with baffle so open horn has solid backing
+    const throatPlate = new THREE.Mesh(
+      new THREE.CircleGeometry(0.16, 24),
+      new THREE.MeshStandardMaterial({ color: 0x06070c, roughness: 0.9 })
+    );
+    throatPlate.position.set(0, 3.0, 0.594);
+    towerGroup.add(throatPlate);
+
+    // Horn cone spans z = 0.58 (seated inside baffle) to z = 0.88 (flared mouth)
+    const hornGeo = new THREE.ConeGeometry(0.32, 0.30, 24, 1, true);
     const hornMesh = new THREE.Mesh(hornGeo, hornMat);
     hornMesh.rotation.x = -Math.PI / 2;
-    hornMesh.position.set(0, 3.0, 0.62);
+    hornMesh.position.set(0, 3.0, 0.73);
     towerGroup.add(hornMesh);
 
-    // Central Tweeter Bullet inside Horn
-    const tweeterGeo = new THREE.CylinderGeometry(0.12, 0.08, 0.2, 16);
+    const hornLip = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.018, 12, 32), hornMat);
+    hornLip.position.set(0, 3.0, 0.88);
+    towerGroup.add(hornLip);
+
+    // Central Tweeter Bullet Phase Plug inside Horn (tapers outward toward +Z audience)
+    const tweeterGeo = new THREE.CylinderGeometry(0.05, 0.12, 0.22, 16);
     const tweeterMat = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
       emissive: 0x00f0ff,
@@ -87,24 +101,28 @@ export class SoundSystem {
     });
     const tweeter = new THREE.Mesh(tweeterGeo, tweeterMat);
     tweeter.rotation.x = Math.PI / 2;
-    tweeter.position.set(0, 3.0, 0.68);
+    tweeter.position.set(0, 3.0, 0.72);
     towerGroup.add(tweeter);
     this.tweeters.push(tweeter);
 
-    // Side LED EQ Level Meter (12 segments)
+    // Front-edge LED EQ Level Meter (12 segments) — placed proud of cabinet face (z = 0.575 > 0.55)
+    // Mirrored on the inner edge of each tower so both meters face the dancefloor center
+    const innerSide = x < 0 ? 1 : -1;
     const ledMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
     for (let i = 0; i < 12; i++) {
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.02), ledMat.clone());
-      led.position.set(0.61, 0.8 + i * 0.18, 0.52);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.025), ledMat.clone());
+      led.position.set(innerSide * 0.615, 0.8 + i * 0.18, 0.568);
       towerGroup.add(led);
       this.eqLedBars.push(led);
     }
 
-    // Glowing JMF PRO AUDIO badge plate on side
+    // Glowing JMF PRO AUDIO badge plates on both cabinet sides (visible from all angles)
     const badgeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.35, 0.7), badgeMat);
-    badge.position.set(0.66, 3.2, 0);
-    towerGroup.add(badge);
+    for (const side of [-1, 1]) {
+      const badge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.35, 0.7), badgeMat);
+      badge.position.set(side * 0.66, 3.2, 0);
+      towerGroup.add(badge);
+    }
 
     this.group.add(towerGroup);
     this.speakers.push(towerGroup);
@@ -127,19 +145,26 @@ export class SoundSystem {
     bin.receiveShadow = true;
     binGroup.add(bin);
 
-    // 2 Subwoofer Drivers in Front
-    const cone1 = this.createWooferCone(-0.42, 0.45, 0.61, 0.34);
-    const cone2 = this.createWooferCone(0.42, 0.45, 0.61, 0.34);
+    // 2 Subwoofer Drivers in Front (radius 0.26, outer edge ~0.292 -> ±0.762 max, inner ±0.178)
+    const cone1 = this.createWooferCone(-0.47, 0.45, 0.60, 0.26);
+    const cone2 = this.createWooferCone(0.47, 0.45, 0.60, 0.26);
     binGroup.add(cone1.group, cone2.group);
     this.subCones.push(cone1, cone2);
 
-    // Front Bass Reflex Port Tube (Center)
-    const portGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.15, 16);
-    const portMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 0.3 });
-    const port = new THREE.Mesh(portGeo, portMat);
-    port.rotation.x = Math.PI / 2;
-    port.position.set(0, 0.45, 0.6);
-    binGroup.add(port);
+    // Front Bass Reflex Port Ring (Center, outer radius 0.09 -> clear 0.088m gap to each driver)
+    const portInterior = new THREE.Mesh(
+      new THREE.CircleGeometry(0.072, 24),
+      new THREE.MeshStandardMaterial({ color: 0x040508, roughness: 0.95 })
+    );
+    portInterior.position.set(0, 0.45, 0.604);
+    binGroup.add(portInterior);
+
+    const portRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.075, 0.015, 12, 24),
+      new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 0.45 })
+    );
+    portRing.position.set(0, 0.45, 0.608);
+    binGroup.add(portRing);
 
     this.group.add(binGroup);
   }
@@ -148,38 +173,51 @@ export class SoundSystem {
     const group = new THREE.Group();
     group.position.set(x, y, z);
 
-    // Outer Rubber Surround Ring
-    const surroundGeo = new THREE.TorusGeometry(radius, 0.035, 16, 32);
+    // Dark recessed basket backing flush with baffle so cone never clips behind cabinet face
+    const backing = new THREE.Mesh(
+      new THREE.CircleGeometry(radius + 0.02, 32),
+      new THREE.MeshStandardMaterial({ color: 0x050609, roughness: 0.9 })
+    );
+    backing.position.z = 0.004;
+    group.add(backing);
+
+    // Outer Rubber Surround Ring (fixed to cabinet — never inflates past enclosure bounds)
+    const surroundGeo = new THREE.TorusGeometry(radius, 0.032, 16, 32);
     const surroundMat = new THREE.MeshStandardMaterial({
-      color: 0x111115,
-      roughness: 0.9
+      color: 0x14151c,
+      roughness: 0.85
     });
     const surround = new THREE.Mesh(surroundGeo, surroundMat);
+    surround.position.z = 0.068;
     group.add(surround);
 
-    // Inverted Woofer Cone
-    const coneGeo = new THREE.ConeGeometry(radius, 0.14, 32, 1, true);
+    // Recessed Woofer Cone (DoubleSide so inner concave surface renders; wide rim seats on surround at z=0.068)
+    const coneHeight = 0.06;
+    const coneGeo = new THREE.ConeGeometry(radius, coneHeight, 32, 1, true);
     const coneMat = new THREE.MeshStandardMaterial({
-      color: 0x222430,
-      roughness: 0.3,
-      metalness: 0.4
+      color: 0x262938,
+      roughness: 0.32,
+      metalness: 0.4,
+      side: THREE.DoubleSide
     });
     const coneMesh = new THREE.Mesh(coneGeo, coneMat);
     coneMesh.rotation.x = -Math.PI / 2;
+    coneMesh.position.z = 0.038; // apex z = 0.008 (in front of backing), rim z = 0.068 (on surround)
     group.add(coneMesh);
 
-    // Center Dust Cap
-    const capGeo = new THREE.SphereGeometry(radius * 0.38, 16, 16);
+    // Center Dust Cap seated at cone apex
+    const capGeo = new THREE.SphereGeometry(radius * 0.34, 16, 16);
     const capMat = new THREE.MeshStandardMaterial({
-      color: 0x0a0b10,
-      roughness: 0.2,
-      metalness: 0.8
+      color: 0x0c0e16,
+      roughness: 0.22,
+      metalness: 0.78
     });
     const cap = new THREE.Mesh(capGeo, capMat);
-    cap.scale.z = 0.5;
+    cap.scale.z = 0.45;
+    cap.position.z = 0.018;
     group.add(cap);
 
-    return { group, coneMesh, cap, baseRadius: radius };
+    return { group, coneMesh, cap, baseRadius: radius, baseConeZ: 0.038, baseCapZ: 0.018 };
   }
 
   update(audioAnalysis, themeColors) {
@@ -188,13 +226,14 @@ export class SoundSystem {
     const treble = audioAnalysis ? audioAnalysis.treble : 0;
     const rawFreq = (audioAnalysis && audioAnalysis.rawArray) ? audioAnalysis.rawArray : [];
 
-    // Subwoofer cone physically pulses outward with low-end bass kick
-    const punch = 1.0 + bass * 0.45 + beat * 0.6;
-    const zOffset = (bass * 0.09 + beat * 0.14);
+    // Realistic linear speaker cone excursion along Z (surround stays anchored to cabinet)
+    const excursion = Math.min(0.055, bass * 0.025 + beat * 0.025);
+    const coneScale = 1.0 + Math.min(0.03, bass * 0.025);
 
     for (let cone of this.subCones) {
-      cone.group.scale.set(punch, punch, 1.0 + bass * 0.9);
-      cone.cap.position.z = zOffset;
+      cone.coneMesh.position.z = cone.baseConeZ + excursion;
+      cone.coneMesh.scale.set(coneScale, 1.0, coneScale);
+      cone.cap.position.z = cone.baseCapZ + excursion * 1.15;
     }
 
     // Horn flare & Tweeter glow intensity reacts to treble & theme
