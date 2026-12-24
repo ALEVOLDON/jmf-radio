@@ -90,8 +90,8 @@ export class Lighting {
     this.djSpotlight.position.set(0, 8.5, 1.5);
     this.djSpotlight.target.position.set(0, 1.0, 0);
     this.djSpotlight.castShadow = true;
-    this.djSpotlight.shadow.mapSize.width = 2048;
-    this.djSpotlight.shadow.mapSize.height = 2048;
+    this.djSpotlight.shadow.mapSize.width = 1024;
+    this.djSpotlight.shadow.mapSize.height = 1024;
     this.djSpotlight.shadow.camera.near = 1.0;
     this.djSpotlight.shadow.camera.far = 20;
     this.djSpotlight.shadow.bias = -0.0005;

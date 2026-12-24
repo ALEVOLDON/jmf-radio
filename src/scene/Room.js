@@ -559,15 +559,15 @@ export class Room {
     mullionGeos.forEach(g => g.dispose());
     this.group.add(new THREE.Mesh(mergedMullions, frameMat));
 
-    // Glass pane
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x112233,
+    // Glass pane (no transmission pass — avoids full-scene extra render every frame)
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x162b40,
       transparent: true,
-      opacity: 0.25,
-      roughness: 0.1,
-      metalness: 0.1,
-      transmission: 0.6,
-      ior: 1.5,
+      opacity: 0.24,
+      roughness: 0.08,
+      metalness: 0.25,
+      envMapIntensity: 1.35,
+      depthWrite: false
     });
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(12, 7), glassMat);
     glass.position.set(0, 4.7, -9.75);
@@ -935,7 +935,6 @@ export class Room {
 
       const seatTop = new THREE.Mesh(new THREE.BoxGeometry(width - 0.06, 0.16, 1.0), leatherMat);
       seatTop.position.set(0, 0.36, 0.02);
-      seatTop.castShadow = true;
       seatTop.receiveShadow = true;
       sGroup.add(seatTop);
 
@@ -947,7 +946,6 @@ export class Room {
       // Tufted backrest (y = 0.06..1.04) with brass top cap trim
       const back = new THREE.Mesh(new THREE.BoxGeometry(width, 0.98, 0.30), leatherMat);
       back.position.set(0, 0.55, -0.40);
-      back.castShadow = true;
       sGroup.add(back);
 
       const backTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.03, 0.32), brassMat);
@@ -958,7 +956,6 @@ export class Room {
       for (const side of [-1, 1]) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 1.06), leatherSolidMat);
         arm.position.set(side * (width / 2 - 0.12), 0.37, 0);
-        arm.castShadow = true;
         sGroup.add(arm);
       }
 
@@ -970,7 +967,6 @@ export class Room {
         const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.14), pMat);
         pillow.position.set(px, 0.625, -0.18);
         pillow.rotation.x = -0.22;
-        pillow.castShadow = true;
         sGroup.add(pillow);
       }
 
@@ -1009,13 +1005,13 @@ export class Room {
       }
     }
 
-    const tableMat = new THREE.MeshPhysicalMaterial({
-      color: 0x161828,
+    const tableMat = new THREE.MeshStandardMaterial({
+      color: 0x161c2e,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.56,
       roughness: 0.08,
       metalness: 0.35,
-      transmission: 0.55
+      envMapIntensity: 1.4
     });
     const tableTopY = RUG_TOP + 0.464; // top surface = 0.488
     const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.044, 1.0), tableMat);
@@ -1296,10 +1292,13 @@ export class Room {
 
   updateStageScreen(audioAnalysis, themeColors) {
     if (!this.stageCtx) return;
+    const now = performance.now();
+    // Throttle 1024x512 stage canvas redraws to ~24 FPS to protect GPU texture upload bandwidth
+    if (this.lastStageDraw && (now - this.lastStageDraw < 42)) return;
+    this.lastStageDraw = now;
     const ctx = this.stageCtx;
     const w = 1024;
     const h = 512;
-    const now = performance.now();
 
     if (this.vjMode === undefined) {
       this.vjMode = 0;

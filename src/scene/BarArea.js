@@ -269,14 +269,14 @@ export class BarArea {
     }
 
     // Glasses seated cleanly on counterTop (top surface y = 1.21) with coasters, cocktails & straws
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
+    // Uses transparent glossy Standard/Physical material (no transmission pass -> avoids extra full-scene render)
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xdceeff,
       transparent: true,
-      opacity: 0.5,
-      roughness: 0.1,
-      metalness: 0.1,
-      transmission: 0.8,
-      ior: 1.5
+      opacity: 0.34,
+      roughness: 0.08,
+      metalness: 0.2,
+      envMapIntensity: 1.4
     });
     const coasterMat = new THREE.MeshStandardMaterial({ color: 0x1e2030, roughness: 0.85 });
     const drinkColors = [0x00f0ff, 0xff007f, 0xffd700, 0x00ff88];
@@ -400,14 +400,14 @@ export class BarArea {
       this.group.add(upright);
     }
 
-    // 3 Glass Shelves
-    const shelfMat = new THREE.MeshPhysicalMaterial({
+    // 3 Glass Shelves (transparent glossy material, no expensive transmission pass)
+    const shelfMat = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
       transparent: true,
-      opacity: 0.4,
-      roughness: 0.1,
-      metalness: 0.2,
-      transmission: 0.6
+      opacity: 0.28,
+      roughness: 0.08,
+      metalness: 0.3,
+      envMapIntensity: 1.3
     });
 
     const bottleColors = [0xff0055, 0x00f0ff, 0xffd700, 0x00ff88, 0x9d4edd, 0xff8800, 0x3a86ff, 0xff00aa];
@@ -536,7 +536,6 @@ export class BarArea {
 
     const crossBar = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.05, 0.05), gantryMat);
     crossBar.position.set(0, 3.25, 0.04);
-    crossBar.castShadow = true;
     this.group.add(crossBar);
 
     // 3 warm industrial-lounge pendant lamps hanging squarely over the counter
@@ -613,7 +612,6 @@ export class BarArea {
 
       const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 24), cushionMat);
       seat.position.y = 0.78;
-      seat.castShadow = true;
       stool.add(seat);
 
       // Curved low backrest supported by 2 chrome posts at the rear (+Z away from bar counter)

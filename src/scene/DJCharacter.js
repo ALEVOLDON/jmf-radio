@@ -508,7 +508,6 @@ export class DJCharacter {
       // Main chamfered deck plinth (bottom y = 0.014, top y = 0.074)
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.88), deckMat);
       body.position.y = 0.044;
-      body.castShadow = true;
       body.receiveShadow = true;
       deckGroup.add(body);
 
@@ -719,7 +718,6 @@ export class DJCharacter {
       ]
     );
     mixerBody.position.y = 0.048;
-    mixerBody.castShadow = true;
     mixerBody.receiveShadow = true;
     mixerGroup.add(mixerBody);
 
@@ -949,7 +947,6 @@ export class DJCharacter {
     // Heavy flat base plate resting cleanly on tabletop (y = 0..0.016)
     const standBase = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.016, 0.24), standMat);
     standBase.position.set(0, 0.008, -0.02);
-    standBase.castShadow = true;
     standBase.receiveShadow = true;
     laptopGroup.add(standBase);
 
@@ -957,7 +954,6 @@ export class DJCharacter {
     const standNeck = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.28, 0.032), standMat);
     standNeck.position.set(0, 0.135, -0.06);
     standNeck.rotation.x = 0.22;
-    standNeck.castShadow = true;
     laptopGroup.add(standNeck);
 
     // Tilted aluminum laptop tray + front retention lip
@@ -990,7 +986,6 @@ export class DJCharacter {
       ]
     );
     laptopBase.position.set(0, 0.001, 0);
-    laptopBase.castShadow = true;
     trayGroup.add(laptopBase);
 
     // Laptop Screen Lid (hinged at rear edge z = -0.155, angled comfortably toward DJ)
@@ -1019,7 +1014,6 @@ export class DJCharacter {
       ]
     );
     screenHousing.position.set(0, 0.16, 0);
-    screenHousing.castShadow = true;
     lidPivot.add(screenHousing);
 
     const screenDisplay = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.275), screenMat);
@@ -1529,7 +1523,6 @@ export class DJCharacter {
       const legX = side * 1.35;
       const haloLeg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.08, 0.08), metalMat);
       haloLeg.position.set(legX, 0.54, 0);
-      haloLeg.castShadow = true;
       backdropGroup.add(haloLeg);
 
       const haloFoot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.22), metalMat);
@@ -1641,7 +1634,6 @@ export class DJCharacter {
       const px = col * 0.65;
       const upright = new THREE.Mesh(new THREE.BoxGeometry(0.055, 2.66, 0.055), metalMat);
       upright.position.set(px, 1.33, blinderFrameZ);
-      upright.castShadow = true;
       backdropGroup.add(upright);
 
       const footPlate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.16), metalMat);
@@ -1655,7 +1647,6 @@ export class DJCharacter {
       const rowY = 1.8 + row * 0.65;
       const crossbar = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.055, 0.055), metalMat);
       crossbar.position.set(0, rowY, blinderFrameZ);
-      crossbar.castShadow = true;
       backdropGroup.add(crossbar);
     }
 
@@ -1726,6 +1717,10 @@ export class DJCharacter {
   }
 
   drawLaptopScreen(audioAnalysis, isPlaying) {
+    const now = performance.now();
+    // Throttle small 512x256 laptop screen redraws to ~15 FPS
+    if (this.lastLaptopDraw && (now - this.lastLaptopDraw < 66)) return;
+    this.lastLaptopDraw = now;
     const ctx = this.laptopCtx;
     const w = this.laptopCanvas.width;
     const h = this.laptopCanvas.height;
