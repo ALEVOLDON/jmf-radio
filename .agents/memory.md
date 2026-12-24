@@ -12,7 +12,7 @@ Last updated: 2026-12-24
   - `jmf-radio` (id `3`) — main app serving port `3000`.
   - `jmf-tunnel` (id `4`) — stopped.
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `pm2-logrotate`.
-- **Last deployed bundle**: `index-C6xMS3pG.js` (2026-12-24, commit `c8d72e8`).
+- **Last deployed bundle**: `index-B6L6TIFL.js` (2026-12-24, commit `8800980`).
 
 ## Architecture Facts Verified from Source
 - `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
@@ -21,6 +21,7 @@ Last updated: 2026-12-24
 - `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.
 
 ## Recent Changes & Decisions
+- `8800980` (`2026-12-24`): Rotated turntables and DJM-A9 mixer `180°` (`rotation.y = Math.PI`) to face the DJ at `-Z` while keeping Deck A (Cyan, world `-X`) and Deck B (Magenta, world `+X`) aligned across faceplate labels, `CUE` buttons, crossfader direction (`0.5 - crossfadeProgress`), and VU meter columns. Rebuilt laptop stand cleanly on the right edge (`x = 1.66, y = 1.11, z = 0.04`) angled toward the DJ with backlit keyboard and audience-facing `JMF` lid crest.
 - `c8d72e8` (`2026-12-24`): Upgraded DJ booth, direct-drive turntables, and DJM-A9-style mixer in `src/scene/DJCharacter.js` with procedural `CanvasTexture`s (`createBoothFacadeTexture`, `createVinylTexture`, `createStrobeTexture`, `createMixerFaceplateTexture`, `createBeatFxScreenTexture`), S-shaped `TubeGeometry` tonearms, and live 32-segment `InstancedMesh` VU meters (`this.vuInstanced`, replacing dead `this.vuLeds` loop). Shifted laptop stand to `x = 1.56, z = -0.32` to clear the right turntable.
 - `ef3f2d9` (`2026-12-24`): Fixed DJ "egg-head" silhouette in `src/scene/DJCharacter.js`:
   - `cranium`: `BoxGeometry(0.34, 0.26, 0.32)` at `y = 0.23` (top `0.36`, was `0.42`).
@@ -33,4 +34,4 @@ Last updated: 2026-12-24
 - Browser Service Worker (`public/sw.js`) or HTTP cache may serve an old bundle after deploy; remind the user to hard-refresh (`Ctrl+F5`) or bump `CACHE_NAME` when shipping breaking asset changes.
 - `deploy-termux` script (`deploy.ps1`) replaces **only** `dist/` — if `server.js` or `public/` changed, deploy them separately. Verification polls `http://localhost:3000/` up to 10× (1s interval) because Termux `pm2 restart` needs a moment before Express starts listening.
 - Windows PowerShell 5.1 does not support `&&` or `||`; chain commands with `;` and check `$LASTEXITCODE`.
-- When running `ssh ... 'curl ... | grep ...'` from PowerShell, wrap the remote command in single quotes so PowerShell does not parse pipes or quotes.
+- In PowerShell 5.1 with `$ErrorActionPreference = "Stop"`, redirecting a native command's stderr (`2>$null`) still turns it into a terminating `NativeCommandError`. Suppress stderr inside the remote command (`curl -fsS ... 2>/dev/null`) rather than in PowerShell.

@@ -55,7 +55,7 @@ try {
   Write-Host "[5/5] Verifying served bundle on remote localhost:3000..."
   $served = ""
   for ($attempt = 1; $attempt -le 10; $attempt++) {
-    $raw = ssh -p $Port -o BatchMode=yes $HostIp 'curl -sS http://localhost:3000/ | grep -oE "index-[A-Za-z0-9_-]+\.js" | head -n 1' 2>$null
+    $raw = ssh -p $Port -o BatchMode=yes $HostIp 'curl -fsS http://localhost:3000/ 2>/dev/null | grep -oE "index-[A-Za-z0-9_-]+\.js" | head -n 1'
     $served = ($raw | Out-String).Trim()
     if ($served) { break }
     Start-Sleep -Seconds 1
