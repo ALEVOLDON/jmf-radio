@@ -12,7 +12,7 @@ Last updated: 2026-12-24
   - `jmf-radio` (id `3`) — main app serving port `3000`.
   - `jmf-tunnel` (id `4`) — stopped.
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `pm2-logrotate`.
-- **Last deployed bundle**: `index-BenA_8yB.js` (2026-12-24, commit `a548b75`).
+- **Last deployed bundle**: `index-tX5Z1HGY.js` (2026-12-24, commit `6dabde2`).
 
 ## Architecture Facts Verified from Source
 - `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
@@ -21,6 +21,7 @@ Last updated: 2026-12-24
 - `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.
 
 ## Recent Changes & Decisions
+- `6dabde2` (`2026-12-24`): Upgraded VIP Lounge in `src/scene/Room.js`: added plush area rug (`createVipRugTexture`), diamond-tufted leather sofas (`createVipLeatherTexture`) with brass feet/under-glow/arms/pillows, grounded coffee table + brass risers + designer lamp + ice bucket/champagne/flutes, grounded backdrop wall with brass slats holding the framed `VIP LOUNGE` neon sign (`z = -0.655`), and brass velvet-rope stanchions along `x = +2.35`.
 - `a548b75` (`2026-12-24`): Fixed and upgraded `src/scene/BarArea.js`: grounded bar face (`y = 0..1.09`) and back-bar wall (`y = 0..3.8`), added footrest rail brackets/posts, shelf uprights/brackets, stool foot-ring spokes + curved backrests, bartender neck + downward-draped watch chain + shaker cap, coasters/cocktails/limes/menu cards/bar mat/jigger/dual tap tower, tapered bottle necks + merged metallic caps, cantilevered 3-lamp warm pendant gantry, and procedural `CanvasTexture`s (`createBarFacadeTexture`, `createBarCountertopTexture`, `createBackBarTexture`, `createMenuCardTexture`).
 - `0ca5f94` (`2026-12-24`): Grounded the stage `haloGroup` arch (2 uprights at `x = ±1.35` to ring `y = 1.063`) and the 6 floating `stageBlinders` (3 uprights at `x = -0.65/0/+0.65, z = -0.38`, 2 crossbars at `y = 1.8/2.45`, 6 mounting brackets, and 3 rear tie-bars connecting directly to `trussRing` lower arc at `y = 0.615/0.50`). Note: `synthRackTower` `oscScreen` (`y = 1.35`) slightly overlaps the top synth unit's VU bars/dials (known visual quirk, untouched).
 - `71448ac` (`2026-12-24`): Fixed 6 geometry/animation bugs in `src/scene/SoundSystem.js`: linear cone excursion (removed `1.84x` surround inflation), `DoubleSide` + backing plates on open woofer cones and horn, proper cone-to-surround seating, sub-bass bin driver spacing (`r = 0.26` at `x = ±0.47`) & recessed port ring (`r = 0.075`), moved recessed LED EQ bars proud of cabinet (`z = 0.568`, mirrored inner edge), added horn lip, flipped tweeter phase plug taper outward, and placed side badges on both faces.
