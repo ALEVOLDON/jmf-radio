@@ -10,6 +10,13 @@ export class DJCharacter {
     this.turntables = [];
     this.mixerKnobs = [];
     this.vuLeds = [];
+    this.vuInstanced = null;
+    this.vuColorLit = [
+      new THREE.Color(0x00ff88),
+      new THREE.Color(0xffcc00),
+      new THREE.Color(0xff0044)
+    ];
+    this.vuColorOff = new THREE.Color(0x0a140e);
     this.djMesh = null;
     this.djHead = null;
     this.djLeftArm = null;
@@ -38,15 +45,348 @@ export class DJCharacter {
     this.createStageBackdropBehindDJ();
   }
 
-  createDJBooth() {
-    // Modern ergonomic curved DJ Table
-    const tableMat = new THREE.MeshStandardMaterial({
-      color: 0x14151f,
-      roughness: 0.3,
-      metalness: 0.7
+  createBoothFacadeTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+
+    // Deep brushed dark base
+    const bg = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    bg.addColorStop(0, '#0b0d17');
+    bg.addColorStop(0.5, '#121526');
+    bg.addColorStop(1, '#080a12');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle slatted architectural ribs
+    for (let x = 0; x < canvas.width; x += 24) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+      ctx.fillRect(x, 0, 4, canvas.height);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.fillRect(x + 4, 0, 3, canvas.height);
+    }
+
+    // Center illuminated frame
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(210, 36, 604, 184);
+
+    // Side diagonal accents
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      const lx = 70 + i * 32;
+      ctx.beginPath();
+      ctx.moveTo(lx, 56);
+      ctx.lineTo(lx + 40, 200);
+      ctx.stroke();
+
+      const rx = canvas.width - 70 - i * 32;
+      ctx.beginPath();
+      ctx.moveTo(rx, 56);
+      ctx.lineTo(rx - 40, 200);
+      ctx.stroke();
+    }
+
+    // Glowing brand typography
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#00f0ff';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#e8fbff';
+    ctx.font = 'bold 76px sans-serif';
+    ctx.fillText('JMF RADIO', canvas.width / 2, 114);
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#00f0ff';
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText('LIVE 3D BOOTH  •  EST. 2026', canvas.width / 2, 178);
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  createVinylTexture(accentHex, sideLabel) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    const cx = 256;
+    const cy = 256;
+
+    // Vinyl base
+    ctx.fillStyle = '#090a0f';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Concentric record grooves
+    for (let r = 88; r < 248; r += 2) {
+      const lum = (r % 8 === 0) ? 30 : (r % 4 === 0 ? 18 : 11);
+      ctx.strokeStyle = `rgb(${lum}, ${lum + 2}, ${lum + 6})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Classic vinyl dual-cone specular sheen (rotates with disc)
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (const rot of [0, Math.PI]) {
+      ctx.save();
+      ctx.rotate(rot);
+      const grad = ctx.createLinearGradient(0, -240, 120, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.12)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 244, -0.45, 0.25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Subtle track break rings
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineWidth = 3;
+    for (const r of [125, 168, 208]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Center record label
+    ctx.fillStyle = '#12131c';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 86, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 78, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#0e1018';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+    ctx.fill();
+
+    // High-contrast cue marker stripe so rotation reads unmistakably
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 5, cy - 78, 10, 34);
+    ctx.fillRect(cx - 3, cy - 236, 6, 30);
+
+    // Label text
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('JMF', cx, cy + 28);
+    ctx.fillStyle = accentHex;
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(sideLabel, cx, cy - 16);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  createStrobeTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#181a24';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 4 classic Technics-style stroboscope dot rows
+    ctx.fillStyle = '#cfd4e6';
+    for (let row = 0; row < 4; row++) {
+      const y = 6 + row * 7;
+      const step = row === 1 ? 8 : (row === 2 ? 12 : 16);
+      const r = row === 1 ? 2.1 : 1.5;
+      for (let x = 4; x < canvas.width; x += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.set(2, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  createMixerFaceplateTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+
+    // Dark anodized brushed faceplate
+    ctx.fillStyle = '#12131c';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let y = 0; y < 512; y += 2) {
+      ctx.fillStyle = (y % 4 === 0) ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.08)';
+      ctx.fillRect(0, y, 512, 1);
+    }
+
+    // Section divider lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 14, 484, 484);
+
+    // Top FX/Master bar
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.08)';
+    ctx.fillRect(16, 16, 480, 44);
+    ctx.fillStyle = '#e8f4ff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('JMF', 28, 45);
+    ctx.fillStyle = '#00f0ff';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('DJM-A9 PRO', 82, 44);
+    ctx.fillStyle = '#ff007f';
+    ctx.textAlign = 'right';
+    ctx.fillText('BEAT FX', 484, 44);
+    ctx.textAlign = 'left';
+
+    // Channel strip backgrounds & labels
+    const chXs = [68, 178, 334, 444];
+    chXs.forEach((cx, idx) => {
+      const label = idx < 2 ? `CH ${idx + 1}` : (idx === 2 ? 'CH 3' : 'CH 4');
+      const isMain = idx === 0 || idx === 3;
+      ctx.fillStyle = isMain ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.015)';
+      ctx.fillRect(cx - 42, 68, 84, 330);
+
+      ctx.fillStyle = idx === 0 ? '#00f0ff' : (idx === 3 ? '#ff007f' : '#8a92aa');
+      ctx.font = 'bold 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, cx, 86);
+
+      // Tick rings around EQ/Trim knob rows
+      for (let row = 0; row < 4; row++) {
+        const ky = 118 + row * 48;
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 1.5;
+        for (let a = -2.2; a <= 2.2; a += 0.55) {
+          const r1 = 15;
+          const r2 = 19;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.sin(a) * r1, ky - Math.cos(a) * r1);
+          ctx.lineTo(cx + Math.sin(a) * r2, ky - Math.cos(a) * r2);
+          ctx.stroke();
+        }
+      }
+
+      // Vertical fader slot + scale ticks
+      ctx.fillStyle = '#05060a';
+      ctx.fillRect(cx - 3, 298, 6, 86);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 1.5;
+      for (let t = 0; t <= 8; t++) {
+        const ty = 302 + t * 10;
+        ctx.beginPath();
+        ctx.moveTo(cx - 14, ty);
+        ctx.lineTo(cx - 6, ty);
+        ctx.moveTo(cx + 6, ty);
+        ctx.lineTo(cx + 14, ty);
+        ctx.stroke();
+      }
     });
 
-    // Tabletop
+    // Center VU / Master label
+    ctx.fillStyle = '#9aa3bd';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('LEVEL / MST', 256, 86);
+
+    // Crossfader slot & scale
+    ctx.fillStyle = '#05060a';
+    ctx.fillRect(142, 444, 228, 8);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 10; i++) {
+      const tx = 148 + i * 21.6;
+      const h = (i === 0 || i === 5 || i === 10) ? 14 : 8;
+      ctx.beginPath();
+      ctx.moveTo(tx, 434 - h / 2);
+      ctx.lineTo(tx, 434 + h / 2);
+      ctx.moveTo(tx, 462 - h / 2);
+      ctx.lineTo(tx, 462 + h / 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#00f0ff';
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('A', 132, 453);
+    ctx.fillStyle = '#ff007f';
+    ctx.textAlign = 'left';
+    ctx.fillText('B', 380, 453);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  createBeatFxScreenTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#050911';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#00f0ff';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, 248, 120);
+
+    ctx.fillStyle = '#00f0ff';
+    ctx.font = 'bold 28px monospace';
+    ctx.fillText('ECHO 1/2', 18, 42);
+    ctx.fillStyle = '#ff007f';
+    ctx.font = 'bold 22px monospace';
+    ctx.fillText('128.0 BPM', 18, 76);
+
+    // Parameter bar
+    ctx.fillStyle = '#1b2236';
+    ctx.fillRect(18, 92, 220, 18);
+    ctx.fillStyle = '#00f0ff';
+    ctx.fillRect(18, 92, 136, 18);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  createDJBooth() {
+    // Modern layered DJ Booth with illuminated facade & steel corner trusses
+    const tableMat = new THREE.MeshStandardMaterial({
+      color: 0x14151f,
+      roughness: 0.28,
+      metalness: 0.72
+    });
+    const trimMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x2a2e40,
+      roughness: 0.22,
+      metalness: 0.9
+    });
+    const legMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0c14,
+      metalness: 0.92,
+      roughness: 0.25
+    });
+
+    // Main tabletop (top surface at y = 1.11)
     const topGeo = new THREE.BoxGeometry(3.6, 0.12, 1.4);
     const tableTop = new THREE.Mesh(topGeo, tableMat);
     tableTop.position.set(0, 1.05, 0);
@@ -54,18 +394,32 @@ export class DJCharacter {
     tableTop.castShadow = true;
     this.group.add(tableTop);
 
-    // Front illuminated LED glow trim
-    const ledTrimMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-    const ledTrim = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.04, 0.04), ledTrimMat);
-    ledTrim.position.set(0, 1.05, 0.7);
+    // Recessed under-bevel lip & metallic front bumper
+    const underLip = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.05, 1.3), trimMetalMat);
+    underLip.position.set(0, 0.97, 0);
+    this.group.add(underLip);
+
+    const frontRail = new THREE.Mesh(new THREE.BoxGeometry(3.64, 0.03, 0.045), trimMetalMat);
+    frontRail.position.set(0, 1.105, 0.7);
+    this.group.add(frontRail);
+
+    // Front illuminated LED glow trim (dual cyan/magenta accent bars)
+    const ledCyanMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    const ledPinkMat = new THREE.MeshBasicMaterial({ color: 0xff007f });
+    const ledTrim = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.032, 0.035), ledCyanMat);
+    ledTrim.position.set(0, 1.045, 0.705);
     this.group.add(ledTrim);
 
-    // Sturdy metal legs — merged into 1 draw call
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0f, metalness: 0.9, roughness: 0.2 });
-    const legPositions = [[-1.6, -0.5], [-1.6, 0.5], [1.6, -0.5], [1.6, 0.5]];
+    // Bottom plinth LED kickstrip along the floor
+    const kickStrip = new THREE.Mesh(new THREE.BoxGeometry(3.42, 0.03, 0.04), ledCyanMat);
+    kickStrip.position.set(0, 0.025, 0.675);
+    this.group.add(kickStrip);
+
+    // Sturdy corner posts with steel caps — merged into 1 draw call
+    const legPositions = [[-1.68, -0.56], [-1.68, 0.56], [1.68, -0.56], [1.68, 0.56]];
     const legGeos = legPositions.map(([x, z]) => {
-      const g = new THREE.CylinderGeometry(0.05, 0.05, 1.05, 12);
-      g.applyMatrix4(new THREE.Matrix4().makeTranslation(x, 0.525, z));
+      const g = new THREE.BoxGeometry(0.09, 0.99, 0.09);
+      g.applyMatrix4(new THREE.Matrix4().makeTranslation(x, 0.495, z));
       return g;
     });
     const mergedLegs = mergeGeometries(legGeos);
@@ -74,137 +428,419 @@ export class DJCharacter {
     legsMesh.castShadow = true;
     this.group.add(legsMesh);
 
-    // Front facade panel flush with floor (y=0) and tabletop bottom (y=0.99)
+    // Vertical neon accent pillars on front corners
+    for (const [x, mat] of [[-1.68, ledCyanMat], [1.68, ledPinkMat]]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.92, 0.02), mat);
+      strip.position.set(x, 0.5, 0.61);
+      this.group.add(strip);
+    }
+
+    // Front illuminated facade panel flush with floor (y=0) and tabletop bottom (y=0.99)
+    const facadeTex = this.createBoothFacadeTexture();
     const facade = new THREE.Mesh(
-      new THREE.BoxGeometry(3.4, 0.99, 0.04),
-      new THREE.MeshStandardMaterial({ color: 0x0d0e16, roughness: 0.5 })
+      new THREE.BoxGeometry(3.38, 0.99, 0.04),
+      [
+        legMat,
+        legMat,
+        legMat,
+        legMat,
+        new THREE.MeshStandardMaterial({
+          map: facadeTex,
+          emissiveMap: facadeTex,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.42,
+          roughness: 0.45,
+          metalness: 0.35
+        }),
+        legMat
+      ]
     );
     facade.position.set(0, 0.495, 0.65);
     this.group.add(facade);
   }
 
   createTurntablesAndMixer() {
+    const TABLE_TOP_Y = 1.11;
     const deckMat = new THREE.MeshStandardMaterial({
-      color: 0x1c1d29,
-      roughness: 0.3,
-      metalness: 0.6
+      color: 0x1a1c28,
+      roughness: 0.25,
+      metalness: 0.72
     });
+    const bezelMat = new THREE.MeshStandardMaterial({
+      color: 0x2c3044,
+      roughness: 0.22,
+      metalness: 0.88
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xd4d9e8,
+      metalness: 0.95,
+      roughness: 0.14
+    });
+    const darkRubberMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0c12,
+      roughness: 0.85,
+      metalness: 0.1
+    });
+    const strobeTex = this.createStrobeTexture();
 
-    // Helper: Create Turntable Deck (Left & Right)
+    // Helper: Create Detailed Direct-Drive Turntable Deck (Left & Right)
     const createDeck = (x) => {
+      const isLeft = x < 0;
+      const accentHex = isLeft ? 0x00f0ff : 0xff007f;
+      const accentCss = isLeft ? '#00f0ff' : '#ff007f';
+      const accentGlowMat = new THREE.MeshBasicMaterial({ color: accentHex });
       const deckGroup = new THREE.Group();
-      deckGroup.position.set(x, 1.12, 0);
+      deckGroup.position.set(x, TABLE_TOP_Y, 0);
 
-      // Deck Body
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.9), deckMat);
+      // 4 rubber isolation feet resting cleanly on table top
+      const footGeos = [[-0.38, -0.36], [0.38, -0.36], [-0.38, 0.36], [0.38, 0.36]].map(([fx, fz]) => {
+        const g = new THREE.CylinderGeometry(0.036, 0.04, 0.014, 12);
+        g.applyMatrix4(new THREE.Matrix4().makeTranslation(fx, 0.007, fz));
+        return g;
+      });
+      const feetMesh = new THREE.Mesh(mergeGeometries(footGeos), darkRubberMat);
+      footGeos.forEach(g => g.dispose());
+      deckGroup.add(feetMesh);
+
+      // Main chamfered deck plinth (bottom y = 0.014, top y = 0.074)
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.88), deckMat);
+      body.position.y = 0.044;
+      body.castShadow = true;
+      body.receiveShadow = true;
       deckGroup.add(body);
 
-      // Vinyl Platter (Spinning disc)
-      const vinylGroup = new THREE.Group();
-      vinylGroup.position.set(0, 0.04, 0);
+      // Brushed metal top trim frame
+      const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.016, 0.90), bezelMat);
+      bezel.position.y = 0.022;
+      deckGroup.add(bezel);
 
-      const platterGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.02, 32);
-      const vinylMat = new THREE.MeshStandardMaterial({
-        color: 0x08080c,
-        roughness: 0.2,
-        metalness: 0.8
+      // Recessed platter well & glowing under-platter halo ring
+      const platterX = -0.06;
+      const wellRim = new THREE.Mesh(new THREE.TorusGeometry(0.362, 0.012, 10, 48), chromeMat);
+      wellRim.rotation.x = Math.PI / 2;
+      wellRim.position.set(platterX, 0.075, -0.01);
+      deckGroup.add(wellRim);
+
+      const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.352, 0.006, 8, 48), accentGlowMat);
+      haloRing.rotation.x = Math.PI / 2;
+      haloRing.position.set(platterX, 0.078, -0.01);
+      deckGroup.add(haloRing);
+
+      // Spinning Platter + Strobe Rim + Textured Vinyl Record
+      const vinylGroup = new THREE.Group();
+      vinylGroup.position.set(platterX, 0.092, -0.01);
+
+      const strobeSideMat = new THREE.MeshStandardMaterial({
+        map: strobeTex,
+        metalness: 0.85,
+        roughness: 0.25
       });
-      const platter = new THREE.Mesh(platterGeo, vinylMat);
+      const platter = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.352, 0.026, 48),
+        [strobeSideMat, bezelMat, darkRubberMat]
+      );
       vinylGroup.add(platter);
 
-      // Center Vinyl Label (Glowing neon ring)
-      const labelGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.025, 32);
-      const labelMat = new THREE.MeshStandardMaterial({
-        color: x < 0 ? 0x00f0ff : 0xff007f,
-        emissive: x < 0 ? 0x00f0ff : 0xff007f,
-        emissiveIntensity: 0.4
+      // Vinyl disc with grooves, sheen, label & cue stripe
+      const vinylTex = this.createVinylTexture(accentCss, isLeft ? 'SIDE A' : 'SIDE B');
+      const vinylMat = new THREE.MeshStandardMaterial({
+        map: vinylTex,
+        roughness: 0.28,
+        metalness: 0.32
       });
-      const label = new THREE.Mesh(labelGeo, labelMat);
-      vinylGroup.add(label);
+      const vinylSideMat = new THREE.MeshStandardMaterial({ color: 0x05060a, roughness: 0.4 });
+      const record = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.328, 0.328, 0.008, 48),
+        [vinylSideMat, vinylMat, vinylSideMat]
+      );
+      record.position.y = 0.015;
+      vinylGroup.add(record);
+
+      // Center metal spindle
+      const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.032, 12), chromeMat);
+      spindle.position.y = 0.022;
+      vinylGroup.add(spindle);
 
       deckGroup.add(vinylGroup);
 
-      // Tone Arm
-      const armMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.9, roughness: 0.1 });
-      const armBase = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 16), armMat);
-      armBase.position.set(0.34, 0.06, -0.32);
-      deckGroup.add(armBase);
+      // Detailed S-Shaped Tonearm Assembly (Rear-Right of platter)
+      const armBaseX = 0.31;
+      const armBaseZ = -0.25;
 
-      const armRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 8), armMat);
-      armRod.rotation.z = Math.PI / 2;
-      armRod.rotation.y = -Math.PI / 4;
-      armRod.position.set(0.2, 0.08, -0.18);
-      deckGroup.add(armRod);
+      const gimbalRing = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.074, 0.024, 24), bezelMat);
+      gimbalRing.position.set(armBaseX, 0.086, armBaseZ);
+      deckGroup.add(gimbalRing);
 
-      // Pitch fader & Cue buttons
-      const cueButton = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.03, 0.03, 0.02, 16),
+      const gimbalHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.056, 16), chromeMat);
+      gimbalHub.position.set(armBaseX, 0.112, armBaseZ);
+      deckGroup.add(gimbalHub);
+
+      // Anti-skate dial
+      const antiSkate = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.016, 12), darkRubberMat);
+      antiSkate.position.set(armBaseX + 0.052, 0.098, armBaseZ + 0.02);
+      deckGroup.add(antiSkate);
+
+      // Rear counterweight
+      const counterweight = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.046, 16), chromeMat);
+      counterweight.rotation.x = Math.PI / 2;
+      counterweight.position.set(armBaseX, 0.125, armBaseZ - 0.058);
+      deckGroup.add(counterweight);
+
+      // Curved S-shaped tonearm tube
+      const armCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(armBaseX, 0.125, armBaseZ - 0.02),
+        new THREE.Vector3(armBaseX - 0.008, 0.125, armBaseZ + 0.08),
+        new THREE.Vector3(armBaseX + 0.018, 0.122, armBaseZ + 0.21),
+        new THREE.Vector3(armBaseX - 0.042, 0.118, armBaseZ + 0.34),
+        new THREE.Vector3(armBaseX - 0.105, 0.115, armBaseZ + 0.42)
+      ]);
+      const armTube = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 24, 0.009, 10, false), chromeMat);
+      deckGroup.add(armTube);
+
+      // Headshell + Cartridge hovering right over vinyl grooves
+      const headshell = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.016, 0.056), darkRubberMat);
+      headshell.position.set(armBaseX - 0.12, 0.112, armBaseZ + 0.445);
+      headshell.rotation.y = 0.58;
+      deckGroup.add(headshell);
+
+      const stylusLed = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.012), accentGlowMat);
+      stylusLed.position.set(armBaseX - 0.128, 0.108, armBaseZ + 0.466);
+      deckGroup.add(stylusLed);
+
+      // Pop-up Needle Target Illuminator Lamp (front-right corner near platter edge)
+      const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.032, 12), chromeMat);
+      lampHousing.position.set(0.24, 0.09, 0.28);
+      deckGroup.add(lampHousing);
+      const lampBulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.01, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfff6d0 })
+      );
+      lampBulb.position.set(0.23, 0.108, 0.268);
+      deckGroup.add(lampBulb);
+
+      // Pitch Fader Slot + Chrome Slider Cap (Right edge)
+      const pitchSlot = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.006, 0.28), darkRubberMat);
+      pitchSlot.position.set(0.39, 0.074, 0.16);
+      deckGroup.add(pitchSlot);
+
+      const pitchScale = new THREE.Mesh(
+        new THREE.BoxGeometry(0.048, 0.004, 0.29),
+        new THREE.MeshStandardMaterial({ color: 0x222536, roughness: 0.4, metalness: 0.5 })
+      );
+      pitchScale.position.set(0.39, 0.074, 0.16);
+      deckGroup.add(pitchScale);
+
+      const pitchKnob = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.022, 0.026), chromeMat);
+      pitchKnob.position.set(0.39, 0.086, isLeft ? 0.13 : 0.19);
+      deckGroup.add(pitchKnob);
+
+      const pitchLine = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.004, 0.005), accentGlowMat);
+      pitchLine.position.set(0.39, 0.098, isLeft ? 0.13 : 0.19);
+      deckGroup.add(pitchLine);
+
+      // Start/Stop button (front-left) with lit bezel
+      const startPad = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.016, 0.068), bezelMat);
+      startPad.position.set(-0.37, 0.08, 0.34);
+      deckGroup.add(startPad);
+      const startLed = new THREE.Mesh(
+        new THREE.BoxGeometry(0.062, 0.006, 0.012),
         new THREE.MeshBasicMaterial({ color: 0x00ff88 })
       );
-      cueButton.position.set(-0.32, 0.04, 0.32);
+      startLed.position.set(-0.37, 0.089, 0.362);
+      deckGroup.add(startLed);
+
+      // 33 / 45 RPM speed buttons
+      for (let i = 0; i < 2; i++) {
+        const rpmBtn = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.028), i === 0 ? accentGlowMat : bezelMat);
+        rpmBtn.position.set(-0.275 + i * 0.044, 0.079, 0.356);
+        deckGroup.add(rpmBtn);
+      }
+
+      // Cue / Sync illuminated pads along front edge
+      const cueButton = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.026, 0.028, 0.016, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffa600 })
+      );
+      cueButton.position.set(-0.37, 0.08, 0.25);
       deckGroup.add(cueButton);
+
+      const powerStrobe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.024, 16), chromeMat);
+      powerStrobe.position.set(-0.37, 0.084, 0.16);
+      deckGroup.add(powerStrobe);
+      const powerDot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2244 }));
+      powerDot.position.set(-0.37, 0.098, 0.16);
+      deckGroup.add(powerDot);
+
+      // Front badge strip
+      const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.008, 0.008), accentGlowMat);
+      frontStripe.position.set(0.0, 0.056, 0.442);
+      deckGroup.add(frontStripe);
 
       this.group.add(deckGroup);
       this.turntables.push({ group: deckGroup, vinyl: vinylGroup });
     };
 
-    createDeck(-1.0); // Left Turntable
-    createDeck(1.0);  // Right Turntable
+    createDeck(-1.0); // Left Turntable (Deck A / Cyan)
+    createDeck(1.0);  // Right Turntable (Deck B / Magenta)
 
-    // Central DJ Mixer (Pioneer DJM style)
+    // Central DJ Mixer (Pioneer DJM-A9 inspired)
     const mixerGroup = new THREE.Group();
-    mixerGroup.position.set(0, 1.12, 0);
+    mixerGroup.position.set(0, TABLE_TOP_Y, 0);
 
+    // 4 rubber isolation feet
+    const mFootGeos = [[-0.36, -0.38], [0.36, -0.38], [-0.36, 0.38], [0.36, 0.38]].map(([fx, fz]) => {
+      const g = new THREE.CylinderGeometry(0.032, 0.036, 0.014, 12);
+      g.applyMatrix4(new THREE.Matrix4().makeTranslation(fx, 0.007, fz));
+      return g;
+    });
+    const mFeetMesh = new THREE.Mesh(mergeGeometries(mFootGeos), darkRubberMat);
+    mFootGeos.forEach(g => g.dispose());
+    mixerGroup.add(mFeetMesh);
+
+    // Main chassis with detailed faceplate CanvasTexture on top
+    const mixerFaceTex = this.createMixerFaceplateTexture();
+    const mixerSideMat = new THREE.MeshStandardMaterial({ color: 0x151620, roughness: 0.35, metalness: 0.68 });
     const mixerBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.8, 0.06, 0.9),
-      new THREE.MeshStandardMaterial({ color: 0x151620, roughness: 0.4, metalness: 0.5 })
+      new THREE.BoxGeometry(0.84, 0.068, 0.90),
+      [
+        mixerSideMat,
+        mixerSideMat,
+        new THREE.MeshStandardMaterial({ map: mixerFaceTex, roughness: 0.32, metalness: 0.55 }),
+        mixerSideMat,
+        mixerSideMat,
+        mixerSideMat
+      ]
     );
+    mixerBody.position.y = 0.048;
+    mixerBody.castShadow = true;
+    mixerBody.receiveShadow = true;
     mixerGroup.add(mixerBody);
 
-    // Crossfader Slot & Knob
-    this.xFader = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.03, 0.04),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })
-    );
-    this.xFader.position.set(0, 0.04, 0.28);
-    mixerGroup.add(this.xFader);
-
-    // EQ Knobs — merged into 1 draw call per channel group
-    const knobGeo = new THREE.CylinderGeometry(0.02, 0.022, 0.03, 12);
-    const knobMat = new THREE.MeshStandardMaterial({ color: 0x33354a, roughness: 0.3, metalness: 0.6 });
-    const knobGeos = [];
-    for (let ch of [-0.18, 0.18]) {
-      for (let row = 0; row < 4; row++) {
-        const g = knobGeo.clone();
-        g.applyMatrix4(new THREE.Matrix4().makeTranslation(ch, 0.045, -0.28 + row * 0.12));
-        knobGeos.push(g);
-      }
+    // Brushed aluminum side cheeks
+    for (const sx of [-0.425, 0.425]) {
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.072, 0.91), bezelMat);
+      cheek.position.set(sx, 0.048, 0);
+      mixerGroup.add(cheek);
     }
-    const mergedKnobs = mergeGeometries(knobGeos);
-    knobGeos.forEach(g => g.dispose());
-    knobGeo.dispose();
-    const knobsMesh = new THREE.Mesh(mergedKnobs, knobMat);
-    mixerGroup.add(knobsMesh);
-    // Keep individual refs for animation (use the merged mesh instead)
+
+    // Mini OLED Beat FX display (upper-right rear)
+    const fxScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.18, 0.08),
+      new THREE.MeshBasicMaterial({ map: this.createBeatFxScreenTexture() })
+    );
+    fxScreen.rotation.x = -Math.PI / 2;
+    fxScreen.position.set(0.28, 0.084, -0.37);
+    mixerGroup.add(fxScreen);
+
+    // Recessed crossfader knob (animated in update())
+    const xfGroup = new THREE.Group();
+    xfGroup.position.set(0, 0.095, 0.34);
+    const xfBody = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.026, 0.068), chromeMat);
+    const xfCap = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.006, 0.07), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    xfCap.position.y = 0.014;
+    xfGroup.add(xfBody, xfCap);
+    mixerGroup.add(xfGroup);
+    this.xFader = xfGroup;
+
+    // 4 Channel Faders with metallic caps & center lines — merged into 2 draw calls
+    const chXs = [-0.308, -0.128, 0.128, 0.308];
+    const faderOffsetsZ = [0.11, 0.16, 0.18, 0.11];
+    const faderBodyGeos = [];
+    const faderLineGeos = [];
+    chXs.forEach((cx, i) => {
+      const fz = faderOffsetsZ[i];
+      const b = new THREE.BoxGeometry(0.046, 0.024, 0.03);
+      b.applyMatrix4(new THREE.Matrix4().makeTranslation(cx, 0.094, fz));
+      faderBodyGeos.push(b);
+      const l = new THREE.BoxGeometry(0.048, 0.005, 0.007);
+      l.applyMatrix4(new THREE.Matrix4().makeTranslation(cx, 0.107, fz));
+      faderLineGeos.push(l);
+    });
+    const fadersMesh = new THREE.Mesh(mergeGeometries(faderBodyGeos), darkRubberMat);
+    const faderLinesMesh = new THREE.Mesh(mergeGeometries(faderLineGeos), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    faderBodyGeos.forEach(g => g.dispose());
+    faderLineGeos.forEach(g => g.dispose());
+    mixerGroup.add(fadersMesh, faderLinesMesh);
+
+    // Rotary EQ / Trim / Color FX Knobs — merged (body + indicator caps + color FX caps)
+    const knobBodyGeo = new THREE.CylinderGeometry(0.019, 0.023, 0.032, 14);
+    const knobCapGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.005, 12);
+    const knobBodyMat = new THREE.MeshStandardMaterial({ color: 0x202230, roughness: 0.32, metalness: 0.55 });
+    const knobCapMat = new THREE.MeshStandardMaterial({ color: 0xe6eaf5, roughness: 0.25, metalness: 0.35 });
+    const colorFxMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 0.35, roughness: 0.2 });
+
+    const bodyGeos = [];
+    const capGeos = [];
+    const fxCapGeos = [];
+
+    chXs.forEach((cx) => {
+      for (let row = 0; row < 4; row++) {
+        const kz = -0.242 + row * 0.084;
+        const gb = knobBodyGeo.clone();
+        gb.applyMatrix4(new THREE.Matrix4().makeTranslation(cx, 0.098, kz));
+        bodyGeos.push(gb);
+
+        const gc = knobCapGeo.clone();
+        gc.applyMatrix4(new THREE.Matrix4().makeTranslation(cx, 0.115, kz));
+        if (row === 3) fxCapGeos.push(gc);
+        else capGeos.push(gc);
+      }
+    });
+
+    knobBodyGeo.dispose();
+    knobCapGeo.dispose();
+
+    const knobsMesh = new THREE.Mesh(mergeGeometries(bodyGeos), knobBodyMat);
+    const capsMesh = new THREE.Mesh(mergeGeometries(capGeos), knobCapMat);
+    const fxCapsMesh = new THREE.Mesh(mergeGeometries(fxCapGeos), colorFxMat);
+    bodyGeos.forEach(g => g.dispose());
+    capGeos.forEach(g => g.dispose());
+    fxCapGeos.forEach(g => g.dispose());
+    mixerGroup.add(knobsMesh, capsMesh, fxCapsMesh);
     this.mixerKnobsMesh = knobsMesh;
 
-    // Mixer VU Meter Bars — merged into 1 draw call
-    const vuGeo = new THREE.BoxGeometry(0.03, 0.015, 0.015);
-    const vuMat = new THREE.MeshBasicMaterial({ color: 0x112211 });
-    const vuGeos = [];
-    for (let ch of [-0.05, 0.05]) {
-      for (let i = 0; i < 8; i++) {
-        const g = vuGeo.clone();
-        g.applyMatrix4(new THREE.Matrix4().makeTranslation(ch, 0.035, -0.25 + i * 0.05));
-        vuGeos.push(g);
+    // Illuminated channel CUE buttons (A/B active) & Beat FX ON button
+    const cueMatCyan = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    const cueMatPink = new THREE.MeshBasicMaterial({ color: 0xff007f });
+    const cueMatAmber = new THREE.MeshBasicMaterial({ color: 0xffb300 });
+    for (let i = 0; i < 4; i++) {
+      const mat = i === 0 ? cueMatCyan : (i === 3 ? cueMatPink : bezelMat);
+      const cueBtn = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.022), mat);
+      cueBtn.position.set(chXs[i], 0.088, 0.25);
+      mixerGroup.add(cueBtn);
+    }
+    const fxOnBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.014, 16), cueMatAmber);
+    fxOnBtn.position.set(0.32, 0.089, 0.34);
+    mixerGroup.add(fxOnBtn);
+
+    // Live Animated Mixer VU Meter Bars (4 cols x 8 segs = 32 LEDs in ONE InstancedMesh draw call)
+    const vuSegGeo = new THREE.BoxGeometry(0.022, 0.012, 0.018);
+    const vuSegMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const vuCols = [-0.048, -0.016, 0.016, 0.048];
+    const vuCount = vuCols.length * 8;
+    const vuInst = new THREE.InstancedMesh(vuSegGeo, vuSegMat, vuCount);
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    for (let c = 0; c < vuCols.length; c++) {
+      for (let s = 0; s < 8; s++) {
+        // Bottom (s=0) near front (+z), top peak (s=7) toward rear (-z)
+        dummy.position.set(vuCols[c], 0.085, 0.02 - s * 0.034);
+        dummy.updateMatrix();
+        vuInst.setMatrixAt(idx, dummy.matrix);
+        vuInst.setColorAt(idx, this.vuColorOff);
+        idx++;
       }
     }
-    const mergedVu = mergeGeometries(vuGeos);
-    vuGeos.forEach(g => g.dispose());
-    vuGeo.dispose();
-    const vuMesh = new THREE.Mesh(mergedVu, vuMat);
-    mixerGroup.add(vuMesh);
-    this.vuLedsMesh = vuMesh;
+    vuInst.instanceMatrix.needsUpdate = true;
+    if (vuInst.instanceColor) vuInst.instanceColor.needsUpdate = true;
+    mixerGroup.add(vuInst);
+    this.vuInstanced = vuInst;
+
+    // Front headphone jack plug detail
+    const hpJack = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.035, 12), chromeMat);
+    hpJack.rotation.x = Math.PI / 2;
+    hpJack.position.set(-0.28, 0.046, 0.462);
+    mixerGroup.add(hpJack);
 
     this.group.add(mixerGroup);
   }
@@ -212,7 +848,7 @@ export class DJCharacter {
   createLaptop() {
     // Laptop on ergonomic angled DJ stand (Right corner)
     const laptopGroup = new THREE.Group();
-    laptopGroup.position.set(1.45, 1.25, -0.3);
+    laptopGroup.position.set(1.56, 1.25, -0.32);
     laptopGroup.rotation.y = -Math.PI / 6;
 
     // Laptop Stand
@@ -618,24 +1254,30 @@ export class DJCharacter {
       }
     }
 
-    // 6. Mixer VU-Meter LEDs animation
-    for (let i = 0; i < this.vuLeds.length; i++) {
-      const led = this.vuLeds[i];
-      const level = (i % 8) / 8;
-      const freqVal = rawFreq[i * 2] || 0;
-      const isLit = isPlaying && level <= (freqVal * 1.4);
-
-      if (isLit) {
-        if (level > 0.7) {
-          led.material.color.setHex(0xff0044);
-        } else if (level > 0.5) {
-          led.material.color.setHex(0xffcc00);
-        } else {
-          led.material.color.setHex(0x00ff88);
+    // 6. Mixer VU-Meter LEDs animation (4 cols x 8 segs via InstancedMesh)
+    if (this.vuInstanced) {
+      const cf = (audioAnalysis && audioAnalysis.crossfadeProgress !== undefined) ? audioAnalysis.crossfadeProgress : 0.5;
+      const colLevels = [
+        Math.min(1, bass * 1.15 * (1 - cf * 0.45)),
+        Math.min(1, mids * 1.25 * (1 - cf * 0.35)),
+        Math.min(1, mids * 1.25 * (0.65 + cf * 0.35)),
+        Math.min(1, (bass * 0.7 + treble * 0.55) * (0.65 + cf * 0.35))
+      ];
+      let idx = 0;
+      for (let c = 0; c < 4; c++) {
+        const chVal = isPlaying ? Math.max(0.08, colLevels[c]) : 0;
+        for (let s = 0; s < 8; s++) {
+          const threshold = (s + 0.35) / 8;
+          if (isPlaying && chVal >= threshold) {
+            const color = s >= 7 ? this.vuColorLit[2] : (s >= 5 ? this.vuColorLit[1] : this.vuColorLit[0]);
+            this.vuInstanced.setColorAt(idx, color);
+          } else {
+            this.vuInstanced.setColorAt(idx, this.vuColorOff);
+          }
+          idx++;
         }
-      } else {
-        led.material.color.setHex(0x0a140a);
       }
+      if (this.vuInstanced.instanceColor) this.vuInstanced.instanceColor.needsUpdate = true;
     }
 
     // 7. Laptop Screen Waveform Live Drawing
