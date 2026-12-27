@@ -1294,6 +1294,13 @@ app.get('/api/stream', async (req, res) => {
 // 🔴 ISOLATED LIVE BROADCAST RELAY (Voicemeeter / PC Sender)
 // ========================================================
 app.post('/api/live/ingest', requireDjAuth, (req, res) => {
+  // Disable idle/request timeouts so multi-hour live sets never abort at 5 minutes
+  req.setTimeout(0);
+  res.setTimeout(0);
+  if (req.socket) {
+    req.socket.setTimeout(0);
+    req.socket.setKeepAlive(true, 10000);
+  }
   // Replace any prior ingest stream cleanly without dropping connected listeners
   if (liveState.ingestReq) {
     const oldReq = liveState.ingestReq;
@@ -1514,6 +1521,8 @@ const server = app.listen(PORT, async () => {
   console.log(`======================================================\n`);
   await initRadio();
 });
+// Allow continuous long-running live broadcast ingest streams (Node default is 300s)
+server.requestTimeout = 0;
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {

@@ -534,6 +534,20 @@ export class AudioEngine {
     }
   }
 
+  stopAndClearDeck(deck) {
+    const audio = deck === 'A' ? this.audioA : this.audioB;
+    if (!audio) return;
+    if (this.pendingSeekHandlers[deck]) {
+      audio.removeEventListener('loadedmetadata', this.pendingSeekHandlers[deck]);
+      this.pendingSeekHandlers[deck] = null;
+    }
+    try { audio.pause(); } catch (_) {}
+    audio.removeAttribute('src');
+    try { audio.load(); } catch (_) {}
+    this.loadedTrackIds[deck] = null;
+    if (this.deckStates[deck]) this.deckStates[deck].isPlaying = false;
+  }
+
   enterLiveMode() {
     if (!this.liveInfo?.active) return false;
     this.userDisabledLive = false;
@@ -544,24 +558,30 @@ export class AudioEngine {
     this.restoreDeckAfterAutoMix('A');
     this.restoreDeckAfterAutoMix('B');
 
-    const standbyDeck = this.activeDeck === 'A' ? 'B' : 'A';
-    const standbyAudio = standbyDeck === 'A' ? this.audioA : this.audioB;
-    standbyAudio.pause();
-    standbyAudio.currentTime = 0;
+    // Hard-stop and unload BOTH decks so AutoDJ can never bleed underneath LIVE
+    this.stopAndClearDeck('A');
+    this.stopAndClearDeck('B');
+    this.activeDeck = 'A';
+    this.setCrossfader(0);
+    this.applyRawChannelGain('A', this.userChannelGain.A ?? 1.0);
+    this.applyRawChannelGain('B', 0);
 
-    const activeAudio = this.activeDeck === 'A' ? this.audioA : this.audioB;
-    this.loadedTrackIds[this.activeDeck] = '__LIVE__';
+    const activeAudio = this.audioA;
+    this.loadedTrackIds.A = '__LIVE__';
     activeAudio.preload = 'none';
     activeAudio.src = this.apiUrl(`/api/live?t=${Date.now()}`);
     activeAudio.playbackRate = 1.0;
-    this.setCrossfader(this.activeDeck === 'A' ? 0 : 1);
 
     if (this.audioContext && this.audioContext.state === 'suspended') {
       this.audioContext.resume().catch(() => {});
     }
     activeAudio.play().then(() => {
+      if (!this.isListeningLive || this.loadedTrackIds.A !== '__LIVE__') {
+        try { activeAudio.pause(); } catch (_) {}
+        return;
+      }
       this.isPlaying = true;
-      this.deckStates[this.activeDeck].isPlaying = true;
+      this.deckStates.A.isPlaying = true;
       this.pushPresence(true);
     }).catch((err) => {
       console.warn('Live playback prevented:', err);
@@ -592,7 +612,12 @@ export class AudioEngine {
     if (!this.isListeningLive) return;
     this.isListeningLive = false;
     if (manual) this.userDisabledLive = true;
-    this.loadedTrackIds[this.activeDeck] = null;
+    this.stopAndClearDeck('A');
+    this.stopAndClearDeck('B');
+    this.activeDeck = 'A';
+    this.setCrossfader(0);
+    this.applyRawChannelGain('A', this.userChannelGain.A ?? 1.0);
+    this.applyRawChannelGain('B', this.userChannelGain.B ?? 1.0);
     if (this.onLiveStateChange) {
       this.onLiveStateChange(this.liveInfo, false);
     }
@@ -831,6 +856,14 @@ export class AudioEngine {
         this.totalTracks = data.totalTracks || 0;
         this.nextTrack = this.queue[0] || null;
         this.isTransitionTriggered = false;
+        this.isCrossfading = false;
+
+        this.stopAndClearDeck('A');
+        this.stopAndClearDeck('B');
+        this.activeDeck = 'A';
+        this.setCrossfader(0);
+        this.applyRawChannelGain('A', this.userChannelGain.A ?? 1.0);
+        this.applyRawChannelGain('B', this.userChannelGain.B ?? 1.0);
 
         this.loadDeck('A', this.currentTrack, data.serverProgress || 0);
         this.analyzeTrackBpm(this.currentTrack, 'A');
@@ -900,6 +933,11 @@ export class AudioEngine {
         this.audioContext.resume().catch(() => {});
       }
       audio.play().then(() => {
+        // Guard against race condition where deck switched to LIVE or another track while play() was resolving
+        if (this.isListeningLive || this.loadedTrackIds[deck] !== track.id) {
+          try { audio.pause(); } catch (_) {}
+          return;
+        }
         this.deckStates[deck].isPlaying = true;
         this.isPlaying = true;
         this.pushPresence(true);

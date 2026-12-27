@@ -199,6 +199,11 @@ async function main() {
       }
     });
   });
+  req.setTimeout(0);
+  req.on('socket', (sock) => {
+    sock.setTimeout(0);
+    sock.setKeepAlive(true, 10000);
+  });
 
   req.on('error', (err) => {
     if (!shuttingDown) {
