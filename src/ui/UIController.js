@@ -141,6 +141,36 @@ export class UIController {
     this.initGenreControls();
     this.initOfflineController();
     this.initStatsController();
+    this.initLiveController();
+  }
+
+  initLiveController() {
+    this.btnLiveToggle = document.getElementById('btn-live-toggle');
+    this.btnLiveToggleText = document.getElementById('btn-live-toggle-text');
+
+    if (this.btnLiveToggle) {
+      this.btnLiveToggle.addEventListener('click', () => {
+        this.audioEngine.toggleLiveMode();
+      });
+    }
+
+    this.audioEngine.onLiveStateChange = (liveInfo, isListeningLive) => {
+      if (!this.btnLiveToggle) return;
+      if (liveInfo?.active) {
+        this.btnLiveToggle.classList.remove('hidden');
+        this.btnLiveToggle.classList.toggle('active', Boolean(isListeningLive));
+        if (this.btnLiveToggleText) {
+          this.btnLiveToggleText.textContent = isListeningLive ? 'LIVE ON' : 'JOIN LIVE';
+        }
+        this.btnLiveToggle.title = `${liveInfo.artist} — ${liveInfo.title} (click to ${isListeningLive ? 'return to AutoDJ' : 'listen live'})`;
+      } else {
+        this.btnLiveToggle.classList.add('hidden');
+        this.btnLiveToggle.classList.remove('active');
+      }
+      if (this.stationOnAirText) {
+        this.stationOnAirText.textContent = isListeningLive ? 'LIVE SET' : (this.audioEngine.isOnline ? 'ON AIR' : 'OFF AIR');
+      }
+    };
   }
 
   formatCompactCount(value) {

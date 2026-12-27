@@ -153,6 +153,64 @@ let siteStats = { totalVisits: 0 };
 const activeListeners = new Map(); // cid -> { lastSeen, playing }
 const countedSessions = new Set(); // session cids already counted toward totalVisits
 
+// Isolated LIVE broadcast relay (PC sender -> /api/live/ingest -> GET /api/live)
+const MAX_LIVE_CLIENTS = 100;
+const LIVE_IDLE_TIMEOUT_MS = 15000;
+const LIVE_RING_MAX_BYTES = 128 * 1024;
+const liveState = {
+  active: false,
+  title: 'Live DJ Set',
+  artist: 'JMF Live',
+  startedAt: null,
+  lastChunkAt: 0,
+  ingestReq: null,
+  clients: new Set(),
+  ringChunks: [],
+  ringBytes: 0,
+  bytesIn: 0
+};
+
+function sanitizeLiveText(raw, fallback, maxLen = 100) {
+  if (typeof raw !== 'string') return fallback;
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch (_) {}
+  const cleaned = decoded.replace(/[\r\n\t]+/g, ' ').trim();
+  return cleaned ? cleaned.slice(0, maxLen) : fallback;
+}
+
+function getLivePayload() {
+  if (liveState.active && liveState.lastChunkAt > 0 && Date.now() - liveState.lastChunkAt > LIVE_IDLE_TIMEOUT_MS) {
+    endLiveBroadcast(true);
+  }
+  return {
+    active: liveState.active,
+    title: liveState.title,
+    artist: liveState.artist,
+    startedAt: liveState.startedAt,
+    listeners: liveState.clients.size
+  };
+}
+
+function endLiveBroadcast(closeClients = true) {
+  if (liveState.ingestReq) {
+    const req = liveState.ingestReq;
+    liveState.ingestReq = null;
+    try { req.destroy(); } catch (_) {}
+  }
+  liveState.active = false;
+  liveState.startedAt = null;
+  liveState.lastChunkAt = 0;
+  liveState.ringChunks = [];
+  liveState.ringBytes = 0;
+  liveState.bytesIn = 0;
+  if (closeClients && liveState.clients.size > 0) {
+    for (const clientRes of liveState.clients) {
+      try { clientRes.end(); } catch (_) {}
+    }
+    liveState.clients.clear();
+  }
+}
+
 // Ephemeral HMAC secret & TTL for signed per-track stream URLs (prevents open ID scraping)
 const STREAM_TOKEN_SECRET = process.env.STREAM_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 const STREAM_TOKEN_TTL_SEC = Math.max(300, Math.min(86400, Number(process.env.STREAM_TOKEN_TTL_SEC) || 1800));
@@ -370,7 +428,8 @@ function buildStatusPayload() {
     currentTrack: trackObj,
     queue,
     history,
-    stats: getStatsSnapshot()
+    stats: getStatsSnapshot(),
+    live: getLivePayload()
   };
 }
 
@@ -1004,6 +1063,10 @@ async function playTrack(index) {
 }
 
 async function checkTrackAdvancement() {
+  if (liveState.active && liveState.lastChunkAt > 0 && Date.now() - liveState.lastChunkAt > LIVE_IDLE_TIMEOUT_MS) {
+    console.log('⏹️ [LIVE] Stream idle timeout — returning listeners to AutoDJ.');
+    endLiveBroadcast(true);
+  }
   if (!isRadioRunning || isAdvancing || isRescanning || playlist.length === 0) return;
   const elapsed = (Date.now() - trackStartTime) / 1000;
   if (elapsed >= trackDuration) {
@@ -1225,6 +1288,126 @@ app.get('/api/stream', async (req, res) => {
   const current = playlist[currentIndex];
   setStreamPrivacyHeaders(res);
   await streamAudioFile(current.path, req, res);
+});
+
+// ========================================================
+// 🔴 ISOLATED LIVE BROADCAST RELAY (Voicemeeter / PC Sender)
+// ========================================================
+app.post('/api/live/ingest', requireDjAuth, (req, res) => {
+  // Replace any prior ingest stream cleanly without dropping connected listeners
+  if (liveState.ingestReq) {
+    const oldReq = liveState.ingestReq;
+    liveState.ingestReq = null;
+    try { oldReq.destroy(); } catch (_) {}
+  }
+
+  liveState.active = true;
+  liveState.ingestReq = req;
+  liveState.title = sanitizeLiveText(req.headers['x-live-title'] || req.query?.title, 'Live DJ Set');
+  liveState.artist = sanitizeLiveText(req.headers['x-live-artist'] || req.query?.artist, 'JMF Live');
+  liveState.startedAt = Date.now();
+  liveState.lastChunkAt = Date.now();
+  liveState.ringChunks = [];
+  liveState.ringBytes = 0;
+  liveState.bytesIn = 0;
+
+  console.log(`\n🔴 [LIVE] Broadcast started: ${liveState.artist} - ${liveState.title}`);
+
+  req.on('data', (chunk) => {
+    if (liveState.ingestReq !== req) return;
+    liveState.lastChunkAt = Date.now();
+    liveState.bytesIn += chunk.length;
+
+    // Small rolling ring buffer so newly joining listeners start immediately
+    liveState.ringChunks.push(chunk);
+    liveState.ringBytes += chunk.length;
+    while (liveState.ringBytes > LIVE_RING_MAX_BYTES && liveState.ringChunks.length > 1) {
+      const removed = liveState.ringChunks.shift();
+      liveState.ringBytes -= removed.length;
+    }
+
+    for (const clientRes of liveState.clients) {
+      if (clientRes.destroyed || clientRes.writableEnded) {
+        liveState.clients.delete(clientRes);
+        continue;
+      }
+      // Drop severely lagging listeners to protect Termux RAM
+      if (clientRes.writableLength > 512 * 1024) {
+        liveState.clients.delete(clientRes);
+        try { clientRes.end(); } catch (_) {}
+        continue;
+      }
+      try {
+        clientRes.write(chunk);
+      } catch (_) {
+        liveState.clients.delete(clientRes);
+      }
+    }
+  });
+
+  const handleIngestDone = () => {
+    if (liveState.ingestReq !== req) return;
+    console.log(`⏹️ [LIVE] Broadcast ended (${Math.round(liveState.bytesIn / 1024)} KB received).`);
+    endLiveBroadcast(true);
+    if (!res.headersSent) {
+      res.status(200).json({ ok: true, ended: true });
+    }
+  };
+
+  req.on('end', handleIngestDone);
+  req.on('close', handleIngestDone);
+  req.on('error', (err) => {
+    console.warn('[LIVE] Ingest error:', err.message);
+    handleIngestDone();
+  });
+});
+
+app.post('/api/live/meta', requireDjAuth, (req, res) => {
+  if (req.body?.title !== undefined) {
+    liveState.title = sanitizeLiveText(String(req.body.title), liveState.title);
+  }
+  if (req.body?.artist !== undefined) {
+    liveState.artist = sanitizeLiveText(String(req.body.artist), liveState.artist);
+  }
+  res.json({ ok: true, live: getLivePayload() });
+});
+
+app.post('/api/live/stop', requireDjAuth, (req, res) => {
+  if (liveState.active) {
+    console.log('⏹️ [LIVE] Broadcast stopped via /api/live/stop.');
+  }
+  endLiveBroadcast(true);
+  res.json({ ok: true, live: getLivePayload() });
+});
+
+app.get('/api/live', (req, res) => {
+  const payload = getLivePayload();
+  if (!payload.active) {
+    return res.status(404).send('Live broadcast is offline');
+  }
+  if (liveState.clients.size >= MAX_LIVE_CLIENTS) {
+    return res.status(503).send('Live stream is full');
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'audio/mpeg',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Content-Disposition': 'inline'
+  });
+
+  // Immediately prime the browser buffer with recent chunks
+  for (const chunk of liveState.ringChunks) {
+    try { res.write(chunk); } catch (_) { return; }
+  }
+
+  liveState.clients.add(res);
+  const cleanup = () => liveState.clients.delete(res);
+  req.on('close', cleanup);
+  res.on('close', cleanup);
+  res.on('error', cleanup);
 });
 
 app.get('/api/cover/:id', async (req, res) => {

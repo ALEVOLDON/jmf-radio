@@ -66,6 +66,41 @@
   color: var(--deck-a-cyan);
 }
 
+/* Live PC Broadcast Toggle Pill */
+.live-set-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 0, 85, 0.16);
+  border: 1px solid rgba(255, 0, 85, 0.65);
+  color: #ffccd9;
+  padding: 2px 9px;
+  border-radius: 14px;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.9px;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 0 12px rgba(255, 0, 85, 0.35);
+  transition: all 0.2s ease;
+}
+
+.live-set-btn:hover {
+  background: rgba(255, 0, 85, 0.3);
+  color: #fff;
+}
+
+.live-set-btn.active {
+  background: #ff0055;
+  color: #fff;
+  box-shadow: 0 0 18px rgba(255, 0, 85, 0.7);
+}
+
+.live-set-btn.hidden {
+  display: none;
+}
+
 /* Live Listeners & Visitors Counter Pill */
 .station-stats-pill {
   display: inline-flex;

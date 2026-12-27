@@ -138,6 +138,12 @@ export class AudioEngine {
     this.stats = { online: 0, listening: 0, totalVisits: 0 };
     this.lastPresencePush = 0;
 
+    // Live broadcast relay state (PC Voicemeeter / mic / Spotify sender)
+    this.liveInfo = { active: false, title: 'Live DJ Set', artist: 'JMF Live', listeners: 0 };
+    this.isListeningLive = false;
+    this.userDisabledLive = false;
+    this.onLiveStateChange = null;
+
     this.setupAudioListeners();
     this.startHeartbeat();
   }
@@ -429,6 +435,11 @@ export class AudioEngine {
 
   setupAudioListeners() {
     const handleEnded = (deck) => {
+      if (this.isListeningLive && this.activeDeck === deck) {
+        // Live stream closed — check status and gracefully return to AutoDJ
+        this.checkConnection().catch(() => {});
+        return;
+      }
       if (!this.isCrossfading && this.activeDeck === deck) {
         this.advanceOnTrackEnded();
       }
@@ -438,6 +449,11 @@ export class AudioEngine {
       const errCode = audio?.error?.code;
       console.warn(`Deck ${deck} audio error (code=${errCode ?? 'unknown'}):`, e);
       this.checkConnection().catch(() => {});
+
+      // If live broadcast drops, checkConnection will switch back to AutoDJ cleanly
+      if (this.isListeningLive && this.activeDeck === deck) {
+        return;
+      }
 
       // Automatically retry active deck after transient tunnel/network drops
       if (this.userStarted && this.activeDeck === deck && !this.isCrossfading && this.currentTrack) {
@@ -518,6 +534,79 @@ export class AudioEngine {
     }
   }
 
+  enterLiveMode() {
+    if (!this.liveInfo?.active) return false;
+    this.userDisabledLive = false;
+    this.isListeningLive = true;
+    this.isCrossfading = false;
+    this.isTransitionTriggered = false;
+    this.resetAutoSyncedPitch();
+    this.restoreDeckAfterAutoMix('A');
+    this.restoreDeckAfterAutoMix('B');
+
+    const standbyDeck = this.activeDeck === 'A' ? 'B' : 'A';
+    const standbyAudio = standbyDeck === 'A' ? this.audioA : this.audioB;
+    standbyAudio.pause();
+    standbyAudio.currentTime = 0;
+
+    const activeAudio = this.activeDeck === 'A' ? this.audioA : this.audioB;
+    this.loadedTrackIds[this.activeDeck] = '__LIVE__';
+    activeAudio.preload = 'none';
+    activeAudio.src = this.apiUrl(`/api/live?t=${Date.now()}`);
+    activeAudio.playbackRate = 1.0;
+    this.setCrossfader(this.activeDeck === 'A' ? 0 : 1);
+
+    if (this.audioContext && this.audioContext.state === 'suspended') {
+      this.audioContext.resume().catch(() => {});
+    }
+    activeAudio.play().then(() => {
+      this.isPlaying = true;
+      this.deckStates[this.activeDeck].isPlaying = true;
+      this.pushPresence(true);
+    }).catch((err) => {
+      console.warn('Live playback prevented:', err);
+    });
+
+    this.currentTrack = {
+      id: -1,
+      title: this.liveInfo.title || 'Live DJ Set',
+      artist: this.liveInfo.artist || 'JMF Live',
+      bpm: 128,
+      duration: 0,
+      isLive: true,
+      genre: { id: 'live', name: 'LIVE SET', color: '#ff0055' }
+    };
+    this.elapsedTime = 0;
+    this.duration = 0;
+
+    if (this.onTrackChange) {
+      this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
+    }
+    if (this.onLiveStateChange) {
+      this.onLiveStateChange(this.liveInfo, true);
+    }
+    return true;
+  }
+
+  exitLiveMode(manual = false) {
+    if (!this.isListeningLive) return;
+    this.isListeningLive = false;
+    if (manual) this.userDisabledLive = true;
+    this.loadedTrackIds[this.activeDeck] = null;
+    if (this.onLiveStateChange) {
+      this.onLiveStateChange(this.liveInfo, false);
+    }
+    this.fetchInitialData().catch(() => {});
+  }
+
+  toggleLiveMode() {
+    if (this.isListeningLive) {
+      this.exitLiveMode(true);
+      return false;
+    }
+    return this.enterLiveMode();
+  }
+
   async checkConnection() {
     const wasOffline = !this.isOnline;
     try {
@@ -526,6 +615,38 @@ export class AudioEngine {
       if (data && (data.track || data.totalTracks !== undefined)) {
         this.setConnectionState(true);
         this.applyStats(data);
+
+        // Sync LIVE broadcast availability and auto-switch smoothly
+        if (data.live && typeof data.live === 'object') {
+          const wasLiveActive = this.liveInfo.active;
+          this.liveInfo = {
+            active: Boolean(data.live.active),
+            title: data.live.title || 'Live DJ Set',
+            artist: data.live.artist || 'JMF Live',
+            listeners: Number(data.live.listeners) || 0
+          };
+          if (!this.liveInfo.active) {
+            this.userDisabledLive = false;
+            if (this.isListeningLive) {
+              this.exitLiveMode(false);
+              return true;
+            }
+          } else if (this.isListeningLive) {
+            if (this.currentTrack && (this.currentTrack.title !== this.liveInfo.title || this.currentTrack.artist !== this.liveInfo.artist)) {
+              this.currentTrack = { ...this.currentTrack, title: this.liveInfo.title, artist: this.liveInfo.artist };
+              if (this.onTrackChange) this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
+            }
+          } else if (this.userStarted && this.isPlaying && !this.userDisabledLive && !wasLiveActive) {
+            this.enterLiveMode();
+            return true;
+          }
+          if (this.onLiveStateChange) {
+            this.onLiveStateChange(this.liveInfo, this.isListeningLive);
+          }
+        }
+        if (this.isListeningLive) {
+          return true;
+        }
         if (data.track) {
           if (Array.isArray(data.queue) && data.queue.length > 0) {
             this.queue = data.queue;
@@ -1574,36 +1695,39 @@ export class AudioEngine {
   getAudioAnalysis() {
     if (!this.analyser || !this.isPlaying) return null;
 
-    // Check looping
-    const activeState = this.deckStates[this.activeDeck];
-    if (activeState.loopActive && activeState.loopEnd > activeState.loopStart) {
-      const audio = this.getActiveAudio();
-      if (audio.currentTime >= activeState.loopEnd) {
-        audio.currentTime = activeState.loopStart;
+    // In LIVE broadcast mode skip Auto-DJ crossfades, loops, and track-end transitions
+    if (!this.isListeningLive) {
+      // Check looping
+      const activeState = this.deckStates[this.activeDeck];
+      if (activeState.loopActive && activeState.loopEnd > activeState.loopStart) {
+        const audio = this.getActiveAudio();
+        if (audio.currentTime >= activeState.loopEnd) {
+          audio.currentTime = activeState.loopStart;
+        }
       }
-    }
 
-    const activeAudio = this.activeDeck === 'A' ? this.audioA : this.audioB;
-    if (activeAudio.currentTime) {
-      this.elapsedTime = activeAudio.currentTime;
-      if (activeAudio.duration && !isNaN(activeAudio.duration)) {
-        this.duration = activeAudio.duration;
+      const activeAudio = this.activeDeck === 'A' ? this.audioA : this.audioB;
+      if (activeAudio.currentTime) {
+        this.elapsedTime = activeAudio.currentTime;
+        if (activeAudio.duration && !isNaN(activeAudio.duration)) {
+          this.duration = activeAudio.duration;
+        }
       }
-    }
 
-    const remaining = this.duration - this.elapsedTime;
+      const remaining = this.duration - this.elapsedTime;
 
-    // Auto Crossfade Trigger in both DJ (8s + bass swap) and RADIO (3s clean overlap) modes
-    const hasRealDuration = Number.isFinite(this.duration) && this.duration > 10;
-    if (
-      this.autoDjEnabled &&
-      hasRealDuration &&
-      remaining <= this.crossfadeDuration &&
-      !this.isTransitionTriggered &&
-      this.elapsedTime > 5
-    ) {
-      this.isTransitionTriggered = true;
-      this.triggerDJCrossfade({ silentAuth: true });
+      // Auto Crossfade Trigger in both DJ (8s + bass swap) and RADIO (3s clean overlap) modes
+      const hasRealDuration = Number.isFinite(this.duration) && this.duration > 10;
+      if (
+        this.autoDjEnabled &&
+        hasRealDuration &&
+        remaining <= this.crossfadeDuration &&
+        !this.isTransitionTriggered &&
+        this.elapsedTime > 5
+      ) {
+        this.isTransitionTriggered = true;
+        this.triggerDJCrossfade({ silentAuth: true });
+      }
     }
 
     // Crossfade Curve: real club LOW-EQ bass swap in DJ mode, clean equal-power overlap in RADIO mode
