@@ -3,6 +3,7 @@ import cors from 'cors';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as musicMetadata from 'music-metadata';
 
@@ -471,9 +472,301 @@ function loadGenreCache() {
 
 async function saveGenreCache() {
   try {
-    await fs.promises.writeFile(CACHE_FILE, JSON.stringify(genreCache, null, 2), 'utf8');
+    const tmpFile = `${CACHE_FILE}.tmp`;
+    await fs.promises.writeFile(tmpFile, JSON.stringify(genreCache, null, 2), 'utf8');
+    await fs.promises.rename(tmpFile, CACHE_FILE);
   } catch (e) {
     console.error('Error saving genre cache:', e.message);
+  }
+}
+
+// ========================================================
+// 🥁 BACKGROUND FFMPEG BPM ANALYZER (zero temp files, low CPU)
+// ========================================================
+const BPM_SAMPLE_RATE = 11025;
+const BPM_WINDOW_SEC = 40;
+const BPM_WORKER_DELAY_MS = 1800;
+const BPM_FFMPEG_TIMEOUT_MS = 15000;
+const BPM_MAX_PCM_BYTES = BPM_SAMPLE_RATE * BPM_WINDOW_SEC * 2 + 65536;
+const BPM_GENRE_RANGES = {
+  lofi: [70, 114],
+  house: [108, 138],
+  techno: [116, 152],
+  electro: [108, 148],
+  bass: [118, 178]
+};
+
+let ffmpegAvailable = null; // null = unchecked, true/false
+let bpmWorkerTimer = null;
+let bpmWorkerBusy = false;
+let bpmAnalyzedSessionCount = 0;
+
+function checkFfmpegAvailable() {
+  if (ffmpegAvailable !== null) return Promise.resolve(ffmpegAvailable);
+  return new Promise((resolve) => {
+    const proc = spawn('ffmpeg', ['-version'], { stdio: 'ignore' });
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch (_) {}
+      ffmpegAvailable = false;
+      resolve(false);
+    }, 3000);
+    proc.on('error', () => {
+      clearTimeout(timer);
+      ffmpegAvailable = false;
+      resolve(false);
+    });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      ffmpegAvailable = code === 0;
+      resolve(ffmpegAvailable);
+    });
+  });
+}
+
+function decodeBassPcm(filePath, startSec, lengthSec) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      '-v', 'error',
+      '-ss', String(Math.max(0, Math.floor(startSec))),
+      '-t', String(lengthSec),
+      '-i', filePath,
+      '-vn',
+      '-ac', '1',
+      '-ar', String(BPM_SAMPLE_RATE),
+      '-af', 'lowpass=f=220',
+      '-f', 's16le',
+      'pipe:1'
+    ];
+    const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const finish = (err, buf) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(buf);
+    };
+
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch (_) {}
+      finish(new Error('ffmpeg timeout'));
+    }, BPM_FFMPEG_TIMEOUT_MS);
+
+    proc.stdout.on('data', (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes <= BPM_MAX_PCM_BYTES) {
+        chunks.push(chunk);
+      } else {
+        try { proc.kill('SIGKILL'); } catch (_) {}
+      }
+    });
+
+    proc.on('error', (err) => finish(err));
+    proc.on('close', (code) => {
+      if (code === 0 && totalBytes > BPM_SAMPLE_RATE * 8) {
+        finish(null, Buffer.concat(chunks));
+      } else {
+        finish(new Error(`ffmpeg exited ${code} (bytes=${totalBytes})`));
+      }
+    });
+  });
+}
+
+function estimateBpmFromPcm(pcmBuffer, sampleRate = BPM_SAMPLE_RATE, genreId = null) {
+  const sampleCount = Math.floor(pcmBuffer.length / 2);
+  const frameSize = 256;
+  const hopSize = 128;
+  const numFrames = Math.floor((sampleCount - frameSize) / hopSize);
+  if (numFrames < 400) return null; // Too short for reliable tempo estimate
+
+  // 1. Compute bass RMS energy per frame
+  const energy = new Float32Array(numFrames);
+  let maxEnergy = 0;
+  for (let f = 0; f < numFrames; f++) {
+    const start = f * hopSize;
+    let sumSq = 0;
+    for (let i = 0; i < frameSize; i++) {
+      const s = pcmBuffer.readInt16LE((start + i) * 2) / 32768;
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / frameSize);
+    energy[f] = rms;
+    if (rms > maxEnergy) maxEnergy = rms;
+  }
+  if (maxEnergy < 0.01) return null; // Near-silent section
+
+  // 2. Half-wave rectified onset novelty envelope (zero-mean, normalized)
+  const onset = new Float32Array(numFrames);
+  let sumOnset = 0;
+  for (let f = 1; f < numFrames; f++) {
+    const diff = energy[f] - energy[f - 1];
+    if (diff > 0) {
+      onset[f] = diff;
+      sumOnset += diff;
+    }
+  }
+  const meanOnset = sumOnset / numFrames;
+  let variance = 0;
+  for (let f = 0; f < numFrames; f++) {
+    const centered = onset[f] - meanOnset;
+    onset[f] = centered;
+    variance += centered * centered;
+  }
+  const denomBase = Math.sqrt(variance / numFrames);
+  if (denomBase < 1e-5) return null;
+
+  // 3. Normalized autocorrelation across 68..182 BPM (0.5 BPM resolution)
+  const envRate = sampleRate / hopSize;
+  const scores = [];
+  let bestBpm = 0;
+  let bestScore = -Infinity;
+
+  const evalAcf = (bpm) => {
+    const lag = (60 * envRate) / bpm;
+    const lagInt = Math.floor(lag);
+    const frac = lag - lagInt;
+    const limit = numFrames - lagInt - 2;
+    if (limit <= 100) return 0;
+
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < limit; i++) {
+      const a = onset[i];
+      const b = onset[i + lagInt] * (1 - frac) + onset[i + lagInt + 1] * frac;
+      dot += a * b;
+      normA += a * a;
+      normB += b * b;
+    }
+    const d = Math.sqrt(normA * normB);
+    return d > 0 ? dot / d : 0;
+  };
+
+  const scoreMap = new Map();
+  for (let bpm = 68; bpm <= 182; bpm += 0.5) {
+    const sc = evalAcf(bpm);
+    scoreMap.set(bpm, sc);
+    scores.push(sc);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestBpm = bpm;
+    }
+  }
+
+  // Reject beatless / ambient tracks with flat autocorrelation
+  const sorted = [...scores].sort((a, b) => a - b);
+  const medianScore = Math.max(0.001, sorted[Math.floor(sorted.length / 2)]);
+  if (bestScore < 0.08 || bestScore < medianScore * 2.2) {
+    return null;
+  }
+
+  // 4. Resolve half-time / double-time ambiguity using genre natural tempo range
+  const [rangeMin, rangeMax] = BPM_GENRE_RANGES[genreId] || [85, 168];
+  let chosenBpm = bestBpm;
+  if (chosenBpm < rangeMin && chosenBpm * 2 <= 182) {
+    const dbl = Math.round(chosenBpm * 2 * 2) / 2;
+    const dblScore = scoreMap.get(dbl) ?? evalAcf(dbl);
+    if (dblScore >= bestScore * 0.65) chosenBpm = dbl;
+  } else if (chosenBpm > rangeMax && chosenBpm / 2 >= 68) {
+    const half = Math.round((chosenBpm / 2) * 2) / 2;
+    const halfScore = scoreMap.get(half) ?? evalAcf(half);
+    if (halfScore >= bestScore * 0.65) chosenBpm = half;
+  }
+
+  return Math.round(chosenBpm);
+}
+
+function pickNextBpmCandidate() {
+  if (playlist.length === 0) return null;
+  // Prioritize currently playing track first
+  const cur = playlist[currentIndex];
+  if (cur && !cur.bpmChecked && cur.bpmSource !== 'tag') return cur;
+
+  // Then upcoming tracks near current BPM
+  const filtered = getFilteredIndices(activeGenreFilter);
+  const currentBpm = cur?.bpm || 128;
+  const nearUnchecked = filtered
+    .filter((idx) => playlist[idx] && !playlist[idx].bpmChecked && playlist[idx].bpmSource !== 'tag')
+    .sort((a, b) => bpmDistance(playlist[a].bpm, currentBpm) - bpmDistance(playlist[b].bpm, currentBpm));
+  if (nearUnchecked.length > 0) return playlist[nearUnchecked[0]];
+
+  // Finally any remaining track in the playlist
+  return playlist.find((t) => !t.bpmChecked && t.bpmSource !== 'tag') || null;
+}
+
+function scheduleBpmWorker(delayMs = BPM_WORKER_DELAY_MS) {
+  if (bpmWorkerTimer) clearTimeout(bpmWorkerTimer);
+  bpmWorkerTimer = setTimeout(runBpmWorkerStep, delayMs);
+}
+
+async function runBpmWorkerStep() {
+  bpmWorkerTimer = null;
+  if (!isRadioRunning || isRescanning || bpmWorkerBusy || playlist.length === 0) {
+    scheduleBpmWorker(BPM_WORKER_DELAY_MS * 2);
+    return;
+  }
+  const available = await checkFfmpegAvailable();
+  if (!available) {
+    console.log('ℹ️ [BPM] ffmpeg not found — skipping background audio BPM analysis.');
+    return;
+  }
+
+  const track = pickNextBpmCandidate();
+  if (!track) {
+    console.log(`✅ [BPM] Background analysis complete (${bpmAnalyzedSessionCount} analyzed this session).`);
+    return;
+  }
+
+  bpmWorkerBusy = true;
+  try {
+    const dur = Number(track.duration) || 180;
+    const startSec = dur > 60 ? Math.max(10, Math.min(dur * 0.35, 90)) : 0;
+    const pcm = await decodeBassPcm(track.path, startSec, Math.min(BPM_WINDOW_SEC, Math.max(20, Math.floor(dur - startSec))));
+    const detected = estimateBpmFromPcm(pcm, BPM_SAMPLE_RATE, track.genre?.id || null);
+
+    track.bpmChecked = true;
+    if (detected) {
+      const prevBpm = track.bpm;
+      track.bpm = detected;
+      track.bpmSource = 'audio';
+      if (bpmAnalyzedSessionCount < 3) {
+        console.log(`🥁 [BPM] ${track.artist} - ${track.title}: ${prevBpm} -> ${detected} BPM`);
+      }
+    } else {
+      track.bpmSource = track.bpmSource || 'fallback';
+    }
+
+    const existing = genreCache[track.path] || {};
+    genreCache[track.path] = {
+      ...existing,
+      title: existing.title || track.title,
+      artist: existing.artist || track.artist,
+      album: existing.album || track.album,
+      duration: existing.duration || track.duration,
+      genre: existing.genre || track.genre,
+      bpm: track.bpm,
+      bpmSource: track.bpmSource,
+      bpmChecked: true
+    };
+    requestCacheSave();
+    bpmAnalyzedSessionCount += 1;
+
+    if (bpmAnalyzedSessionCount % 25 === 0) {
+      const doneCount = playlist.filter((t) => t.bpmChecked || t.bpmSource === 'tag').length;
+      console.log(`🥁 [BPM] Progress: ${doneCount}/${playlist.length} tracks checked.`);
+    }
+  } catch (err) {
+    // Mark checked so unreadable/corrupt files aren't retried endlessly
+    track.bpmChecked = true;
+    const existing = genreCache[track.path] || {};
+    genreCache[track.path] = { ...existing, bpmChecked: true, bpm: track.bpm };
+    requestCacheSave();
+  } finally {
+    bpmWorkerBusy = false;
+    scheduleBpmWorker(BPM_WORKER_DELAY_MS);
   }
 }
 
@@ -517,6 +810,7 @@ async function getTrackMetadata(filePath, id) {
   }
 
   let durationAccurate = false;
+  let bpmSource = 'fallback';
   const parsePromise = musicMetadata.parseFile(filePath, { duration: true, skipCovers: true });
   const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
 
@@ -526,7 +820,10 @@ async function getTrackMetadata(filePath, id) {
     if (mm.common.artist) meta.artist = mm.common.artist;
     if (mm.common.album) meta.album = mm.common.album;
     if (mm.common.year) meta.year = mm.common.year;
-    if (mm.common.bpm) meta.bpm = Math.round(mm.common.bpm * 10) / 10;
+    if (mm.common.bpm) {
+      meta.bpm = Math.round(mm.common.bpm * 10) / 10;
+      bpmSource = 'tag';
+    }
     if (mm.format.duration) {
       meta.duration = Math.round(mm.format.duration * 10) / 10;
       durationAccurate = true;
@@ -541,7 +838,19 @@ async function getTrackMetadata(filePath, id) {
   // Smart Genre Assignment
   const g = classifyGenre(meta.title, meta.artist, meta.filename, meta.album);
   meta.genre = g;
-  if (!meta.bpm) meta.bpm = g.bpm;
+  const existingCache = genreCache[filePath];
+  if (bpmSource === 'tag') {
+    meta.bpmSource = 'tag';
+    meta.bpmChecked = true;
+  } else if (existingCache?.bpmChecked && existingCache?.bpm) {
+    meta.bpm = existingCache.bpm;
+    meta.bpmSource = existingCache.bpmSource || 'audio';
+    meta.bpmChecked = true;
+  } else {
+    if (!meta.bpm) meta.bpm = g.bpm;
+    meta.bpmSource = 'fallback';
+    meta.bpmChecked = false;
+  }
 
   genreCache[filePath] = {
     title: meta.title,
@@ -551,6 +860,8 @@ async function getTrackMetadata(filePath, id) {
     durationAccurate,
     durationChecked: true,
     bpm: meta.bpm,
+    bpmSource: meta.bpmSource,
+    bpmChecked: meta.bpmChecked,
     genre: meta.genre
   };
 
@@ -593,6 +904,8 @@ async function initRadio() {
         album: cached?.album || 'SoundCloud Collection',
         duration: cached?.duration || 180,
         bpm: cached?.bpm || g.bpm,
+        bpmSource: cached?.bpmSource || 'fallback',
+        bpmChecked: !!cached?.bpmChecked,
         genre: g,
         loaded: !!cached,
         durationChecked: !!cached?.durationChecked
@@ -614,6 +927,10 @@ async function initRadio() {
     // Single advancement timer lifecycle
     if (advancementTimer) clearInterval(advancementTimer);
     advancementTimer = setInterval(checkTrackAdvancement, 1000);
+
+    // Kick off gentle background BPM analysis (1 track at a time via ffmpeg)
+    bpmAnalyzedSessionCount = 0;
+    scheduleBpmWorker(5000);
   } finally {
     isRescanning = false;
   }
