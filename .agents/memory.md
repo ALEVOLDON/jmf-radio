@@ -1,6 +1,6 @@
 # JMF Radio — Persistent Project Memory
 
-Last updated: 2026-12-24
+Last updated: 2026-12-27
 
 ## Production Device (Termux Box)
 - **Active SSH**: `192.168.0.103:8022` (user `u0_a140`, key `~/.ssh/id_rsa`, `BatchMode=yes`).
@@ -12,15 +12,16 @@ Last updated: 2026-12-24
   - `jmf-radio` (id `3`) — main app serving port `3000`.
   - `jmf-tunnel` (id `4`) — stopped.
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `h96-monitor`, `pm2-logrotate`.
-- **Last deployed bundle**: `index-DE5F2EN_.js` (2026-12-24, commit `2bbb793`).
+- **Last deployed bundle**: `index-C5H43D0y.js` + `three-COrobF72.js` (2026-12-27, commit `089bce9`).
 
 ## Architecture Facts Verified from Source
 - `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
-- `public/sw.js`: cache name `jmf-radio-shell-v2` (max `60` entries), skips `/api/*` and `*.glb`, network-first for navigation, stale-while-revalidate for static assets.
+- `public/sw.js`: cache name `jmf-radio-shell-v3` (max `60` entries), skips `/api/*`, `/config.js`, and `*.glb`, network-first for navigation, stale-while-revalidate for static assets.
 - `vite.config.js`: dev server port `5173`, proxies `/api` and `/public` to `http://localhost:3000`.
 - `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.
 
 ## Recent Changes & Decisions
+- `089bce9` (`2026-12-27`): Prepared static frontend for Google Cloud Run / Antigravity Apps (`jmf-radio.cloud.run`) with separate audio backend support: added `getApiBase()`/`apiUrl()` in `src/audio/AudioEngine.js` (`window.__JMF_API_BASE_URL__` or `VITE_API_BASE_URL`), `public/config.js` stub, `Dockerfile` + `docker-entrypoint.sh` + `nginx.conf.template` + `.dockerignore` + `.env.production.example`, split `three` vendor chunk in `vite.config.js`, fixed `/public/cover.jpg` -> `/cover.jpg` in `index.html`, set `manifest.json` orientation to `any`, and bumped `sw.js` to `jmf-radio-shell-v3` (excluding `/config.js`). Note: free ngrok (`*.ngrok-free.dev`) returns an HTML interstitial page to browser requests without custom headers; use Cloudflare Tunnel or reverse proxy for clean cross-origin `<audio>` streaming.
 - `2bbb793` (`2026-12-24`): Performance pass across `BarArea.js`, `Room.js`, `DJCharacter.js`, and `Lighting.js`: removed all 4 `transmission` materials (eliminates full-scene `transmissionRenderTarget` pass every frame), lowered `djSpotlight` shadow map from `2048×2048` to `1024×1024`, removed `castShadow` from ~22 small/detail meshes, and throttled `updateStageScreen()` (`1024×512`) to ~24 FPS (`42ms`) and `drawLaptopScreen()` (`512×256`) to ~15 FPS (`66ms`).
 - `3981185` (`2026-12-24`): De-overlapped and polished walls/ceiling/stage in `src/scene/Room.js`: separated each wall into 3 clear bays between columns (acoustic `3×3` panel with backplate at `z = -7.6`, posters at `z = -4.2` and `z = +9.0` with restored neon borders and upgraded graphics, generative LED screens centered at `z = +2.5, y = 4.9` with neon perimeter frame, banners raised above at `y = 7.35`, mirrored EQ bars below at `y = 2.0`), grounded overhead trusses (8 hanger rods) + PAR clamps + main stage screen (4 columns to riser + full neon frame at `z = -0.16` + riser LED trim), fixed `JMF RADIO` sign z-fighting + full border, added steel column plinths/caps/brass bands, and added rear-pillar sconce uplighters/downlighters.
 - `6dabde2` (`2026-12-24`): Upgraded VIP Lounge in `src/scene/Room.js`: added plush area rug (`createVipRugTexture`), diamond-tufted leather sofas (`createVipLeatherTexture`) with brass feet/under-glow/arms/pillows, grounded coffee table + brass risers + designer lamp + ice bucket/champagne/flutes, grounded backdrop wall with brass slats holding the framed `VIP LOUNGE` neon sign (`z = -0.655`), and brass velvet-rope stanchions along `x = +2.35`.
