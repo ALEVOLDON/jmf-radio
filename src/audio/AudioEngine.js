@@ -54,6 +54,7 @@ export class AudioEngine {
       B: { low: 0, mid: 0, high: 0 }
     };
     this.lastAnalysisFrameMs = performance.now();
+    this.lastPitchDriftMs = 0;
     this.onPitchChange = null;
 
     // Hardware FX Engine States (Disabled by default — clean bypass)
@@ -520,14 +521,25 @@ export class AudioEngine {
           const serverTrackId = data.track.id;
           const serverJustBehindLocal = this.lastPlayedTrackId !== null && serverTrackId === this.lastPlayedTrackId;
 
-          // Keep signed stream tokens fresh on active/queued tracks without interrupting playback
-          if (this.currentTrack && this.currentTrack.id === serverTrackId && data.track.streamToken) {
-            this.currentTrack.streamToken = data.track.streamToken;
+          // Keep signed stream tokens and freshly analyzed BPMs up to date without interrupting playback
+          if (this.currentTrack && this.currentTrack.id === serverTrackId) {
+            if (data.track.streamToken) this.currentTrack.streamToken = data.track.streamToken;
+            if (data.track.bpm && data.track.bpm >= 60 && data.track.bpm <= 200) {
+              this.currentTrack.bpm = data.track.bpm;
+              this.deckStates[this.activeDeck].bpm = data.track.bpm;
+              this.deckStates[this.activeDeck].detectedBpm = data.track.bpm;
+            }
           }
           if (this.nextTrack && Array.isArray(data.queue)) {
             const refreshedNext = data.queue.find((t) => t && t.id === this.nextTrack.id);
-            if (refreshedNext && refreshedNext.streamToken) {
-              this.nextTrack.streamToken = refreshedNext.streamToken;
+            if (refreshedNext) {
+              if (refreshedNext.streamToken) this.nextTrack.streamToken = refreshedNext.streamToken;
+              const standbyDeck = this.activeDeck === 'A' ? 'B' : 'A';
+              if (refreshedNext.bpm && refreshedNext.bpm >= 60 && refreshedNext.bpm <= 200) {
+                this.nextTrack.bpm = refreshedNext.bpm;
+                this.deckStates[standbyDeck].bpm = refreshedNext.bpm;
+                this.deckStates[standbyDeck].detectedBpm = refreshedNext.bpm;
+              }
             }
           }
 
@@ -985,8 +997,18 @@ export class AudioEngine {
   getEffectiveBpm(deck) {
     const state = this.deckStates[deck];
     if (!state) return 128;
-    const base = state.detectedBpm || state.bpm || 128;
+    // Prefer trusted track/server BPM over noisy live onset detector
+    const base = state.bpm || state.detectedBpm || 128;
     return base * (state.pitch || 1.0);
+  }
+
+  resetAutoSyncedPitch(deck = null) {
+    const decks = deck ? [deck] : ['A', 'B'];
+    for (const d of decks) {
+      if (this.deckStates[d]?.autoSynced) {
+        this.setPitch(d, 0, { isAutoSync: false });
+      }
+    }
   }
 
   // Match targetDeck's tempo to sourceDeck within ±8% (supports half/double-time)
@@ -1115,20 +1137,23 @@ export class AudioEngine {
     this.loadDeck(incomingDeck, this.nextTrack, 0, false);
     this.analyzeTrackBpm(this.nextTrack, incomingDeck);
 
-    // Tempo-match incoming deck automatically in DJ MIX mode when within ±8%
+    // Tempo-match incoming deck automatically in DJ MIX mode only within a subtle ±4% window
+    // (wider mismatches sound noticeably warped/chipmunked or sluggish)
     if (this.mixMode === 'dj') {
       const sourceBpm = this.getEffectiveBpm(this.activeDeck);
       const targetBase = this.deckStates[incomingDeck]?.bpm || 128;
       const bestBase = [targetBase, targetBase * 2, targetBase / 2]
         .sort((a, b) => Math.abs(sourceBpm - a) - Math.abs(sourceBpm - b))[0];
       const rawPct = bestBase > 0 ? ((sourceBpm / bestBase) - 1) * 100 : 999;
-      if (Math.abs(rawPct) <= 8.0) {
+      if (Math.abs(rawPct) <= 4.0) {
         this.syncDeckTo(incomingDeck, this.activeDeck, { isAutoSync: true });
       } else {
         this.setPitch(incomingDeck, 0, { isAutoSync: false });
       }
       // Pre-cut incoming LOW EQ so two kick drums don't clash when the track enters
       this.applyRawEqLow(incomingDeck, -18, 0.01);
+    } else {
+      this.resetAutoSyncedPitch(incomingDeck);
     }
 
     this.loadDeck(incomingDeck, this.nextTrack, 0, true);
@@ -1155,6 +1180,9 @@ export class AudioEngine {
       this.activeDeck = newActiveDeck;
       this.currentTrack = candidate;
       this.isTransitionTriggered = false;
+      this.beatIntervals = [];
+      this.lastBeatTime = 0;
+      this.resetAutoSyncedPitch();
       this.elapsedTime = 0;
       this.duration = candidate.duration || 180;
       this.setCrossfader(newActiveDeck === 'A' ? 0 : 1);
@@ -1235,6 +1263,13 @@ export class AudioEngine {
     this.crossfadeDuration = mode === 'dj' ? 8.0 : 3.0;
     if (!this.isCrossfading) {
       this.activeCrossfadeDuration = this.crossfadeDuration;
+    }
+    if (mode === 'radio') {
+      this.resetAutoSyncedPitch();
+      this.setFilterSweep('A', 0.5);
+      this.setFilterSweep('B', 0.5);
+      this.applyRawEqLow('A', this.userEq.A.low, 0.06);
+      this.applyRawEqLow('B', this.userEq.B.low, 0.06);
     }
   }
 
@@ -1350,6 +1385,9 @@ export class AudioEngine {
         this.totalTracks = data.totalTracks || 0;
         this.nextTrack = this.queue[0] || null;
         this.isTransitionTriggered = false;
+        this.beatIntervals = [];
+        this.lastBeatTime = 0;
+        this.resetAutoSyncedPitch();
 
         this.loadDeck(this.activeDeck, this.currentTrack, 0, true);
         this.analyzeTrackBpm(this.currentTrack, this.activeDeck);
@@ -1384,6 +1422,9 @@ export class AudioEngine {
         this.totalTracks = data.totalTracks || 0;
         this.nextTrack = this.queue[0] || null;
         this.isTransitionTriggered = false;
+        this.beatIntervals = [];
+        this.lastBeatTime = 0;
+        this.resetAutoSyncedPitch();
 
         this.loadDeck(this.activeDeck, this.currentTrack, 0, true);
         this.analyzeTrackBpm(this.currentTrack, this.activeDeck);
@@ -1489,6 +1530,8 @@ export class AudioEngine {
         this.activeDeck = newActiveDeck;
         this.currentTrack = this.nextTrack;
         this.isTransitionTriggered = false;
+        this.beatIntervals = [];
+        this.lastBeatTime = 0;
         this.setFilterSweep('A', 0.5);
         this.setFilterSweep('B', 0.5);
         // Restore both decks' LOW EQ back to user's base preset/knob values
@@ -1514,15 +1557,19 @@ export class AudioEngine {
         }
       }
     } else if (this.autoDjEnabled && this.deckStates[this.activeDeck]?.autoSynced) {
-      // Gently glide an auto-synced active deck's pitch back toward 0% over time
-      const state = this.deckStates[this.activeDeck];
-      const currentPct = (state.pitch - 1.0) * 100;
-      if (Math.abs(currentPct) <= 0.1) {
-        this.setPitch(this.activeDeck, 0, { isAutoSync: false });
-      } else {
-        const step = Math.min(Math.abs(currentPct), 0.35 * frameDt);
-        const nextPct = currentPct > 0 ? currentPct - step : currentPct + step;
-        this.setPitch(this.activeDeck, nextPct, { isAutoSync: true });
+      // Gently glide an auto-synced active deck's pitch back toward 0% (~4 Hz updates to avoid playbackRate jitter)
+      if (frameNow - (this.lastPitchDriftMs || 0) >= 250) {
+        const driftDt = this.lastPitchDriftMs > 0 ? Math.min(0.5, (frameNow - this.lastPitchDriftMs) / 1000) : 0.25;
+        this.lastPitchDriftMs = frameNow;
+        const state = this.deckStates[this.activeDeck];
+        const currentPct = (state.pitch - 1.0) * 100;
+        if (Math.abs(currentPct) <= 0.15) {
+          this.setPitch(this.activeDeck, 0, { isAutoSync: false });
+        } else {
+          const step = Math.min(Math.abs(currentPct), 0.6 * driftDt);
+          const nextPct = currentPct > 0 ? currentPct - step : currentPct + step;
+          this.setPitch(this.activeDeck, nextPct, { isAutoSync: true });
+        }
       }
     }
 
@@ -1566,8 +1613,13 @@ export class AudioEngine {
           const medianDt = sorted[Math.floor(sorted.length / 2)];
           const measuredBpm = 60 / medianDt;
 
-          const currentDeckBpm = this.deckStates[this.activeDeck].detectedBpm;
-          this.deckStates[this.activeDeck].detectedBpm = currentDeckBpm * 0.88 + measuredBpm * 0.12;
+          const activeState = this.deckStates[this.activeDeck];
+          const baseBpm = activeState.bpm || activeState.detectedBpm;
+          const nextDetected = activeState.detectedBpm * 0.88 + measuredBpm * 0.12;
+          // Keep live readout clamped near trusted server BPM so breaks/hi-hats don't drift wildly
+          activeState.detectedBpm = baseBpm
+            ? Math.max(baseBpm * 0.97, Math.min(baseBpm * 1.03, nextDetected))
+            : nextDetected;
         }
       }
       this.lastBeatTime = nowSec;
