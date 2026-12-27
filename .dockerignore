@@ -1,0 +1,30 @@
+# Dependencies & build artifacts
+node_modules
+dist
+
+# Git & editor metadata
+.git
+.gitignore
+.github
+.vscode
+.idea
+.qodo
+.agents
+
+# Secrets, local env & runtime caches
+.env
+.env.*
+!.env.production.example
+genre_library_cache.json
+*.log
+logs
+
+# Local binaries & unused backend/design assets
+*.exe
+cloudflared.exe
+server.js
+broadcast.js
+start-radio.bat
+blender
+docs
+ANALYSIS.md

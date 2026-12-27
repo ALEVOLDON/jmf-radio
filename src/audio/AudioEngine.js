@@ -103,6 +103,21 @@ export class AudioEngine {
     this.startHeartbeat();
   }
 
+  // Optional external backend origin for separated frontend deployments (e.g. Cloud Run)
+  getApiBase() {
+    const raw =
+      (typeof window !== 'undefined' && typeof window.__JMF_API_BASE_URL__ === 'string' && window.__JMF_API_BASE_URL__) ||
+      import.meta.env.VITE_API_BASE_URL ||
+      '';
+    return raw.trim().replace(/\/+$/, '');
+  }
+
+  apiUrl(endpoint) {
+    if (!endpoint || /^https?:\/\//i.test(endpoint)) return endpoint;
+    const base = this.getApiBase();
+    return base ? `${base}${endpoint}` : endpoint;
+  }
+
   async initAudioContext() {
     if (this.audioContext) return;
 
@@ -296,7 +311,7 @@ export class AudioEngine {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { ...options, signal: controller.signal });
+      const res = await fetch(this.apiUrl(url), { ...options, signal: controller.signal });
       clearTimeout(timeoutId);
 
       // Detect ngrok / gateway errors (502, 503, 504) or server dead-ends
@@ -450,7 +465,7 @@ export class AudioEngine {
   loadDeck(deck, track, startTime = 0, autoPlay = true) {
     if (!track) return;
     const audio = deck === 'A' ? this.audioA : this.audioB;
-    audio.src = `/api/stream/${track.id}`;
+    audio.src = this.apiUrl(`/api/stream/${track.id}`);
     audio.playbackRate = this.deckStates[deck].pitch;
 
     const applyStartTime = () => {

@@ -1,5 +1,5 @@
 // JMF Radio PWA Service Worker
-const CACHE_NAME = 'jmf-radio-shell-v2';
+const CACHE_NAME = 'jmf-radio-shell-v3';
 const MAX_CACHE_ENTRIES = 60;
 
 // Assets to cache for instant offline app shell loading
@@ -50,8 +50,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Never cache live audio streams, API requests, or large binary 3D models
-  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.glb')) {
+  // 1. Never cache live audio streams, API requests, runtime config, or large binary 3D models
+  if (url.pathname.startsWith('/api/') || url.pathname === '/config.js' || url.pathname.endsWith('.glb')) {
     return;
   }
 
