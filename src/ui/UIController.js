@@ -142,6 +142,7 @@ export class UIController {
     this.initOfflineController();
     this.initStatsController();
     this.initLiveController();
+    this.updateVolumeIcons(this.audioEngine.isMuted);
   }
 
   initLiveController() {

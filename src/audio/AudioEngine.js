@@ -78,7 +78,7 @@ export class AudioEngine {
     };
 
     this.isPlaying = false;
-    this.isMuted = false;
+    this.isMuted = (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('host') === '1');
     this.volume = 0.8;
 
     this.currentTrack = null;
@@ -283,9 +283,9 @@ export class AudioEngine {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     this.audioContext = new AudioContextClass();
 
-    // Master Stage
+    // Master Stage: analyser sits BEFORE masterGain so muting (?host=1 or Mute btn) keeps 3D club & VU meters alive
     this.masterGain = this.audioContext.createGain();
-    this.masterGain.gain.setValueAtTime(this.volume, this.audioContext.currentTime);
+    this.masterGain.gain.setValueAtTime(this.isMuted ? 0 : this.volume, this.audioContext.currentTime);
 
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 512;
@@ -295,8 +295,8 @@ export class AudioEngine {
     this.dataArray = new Uint8Array(bufferLength);
     this.freqData = new Uint8Array(bufferLength);
 
-    this.masterGain.connect(this.analyser);
-    this.analyser.connect(this.audioContext.destination);
+    this.analyser.connect(this.masterGain);
+    this.masterGain.connect(this.audioContext.destination);
 
     // --- Build Deck A Processing Chain & Hardware FX Unit ---
     const sourceA = this.audioContext.createMediaElementSource(this.audioA);
@@ -364,7 +364,7 @@ export class AudioEngine {
     this.fxWetA.connect(this.chGainA);
 
     this.chGainA.connect(this.xFaderGainA);
-    this.xFaderGainA.connect(this.masterGain);
+    this.xFaderGainA.connect(this.analyser);
 
     // --- Build Deck B Processing Chain & Hardware FX Unit ---
     const sourceB = this.audioContext.createMediaElementSource(this.audioB);
@@ -430,7 +430,7 @@ export class AudioEngine {
     this.fxWetB.connect(this.chGainB);
 
     this.chGainB.connect(this.xFaderGainB);
-    this.xFaderGainB.connect(this.masterGain);
+    this.xFaderGainB.connect(this.analyser);
   }
 
   setupAudioListeners() {

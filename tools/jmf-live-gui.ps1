@@ -259,12 +259,12 @@ $btnOpen.BackColor = $bgCard
 $btnOpen.ForeColor = $fgText
 $btnOpen.FlatStyle = "Flat"
 $btnOpen.Cursor = [System.Windows.Forms.Cursors]::Hand
-$btnOpen.Add_Click({ Start-Process "https://jmf-radio.pages.dev" })
+$btnOpen.Add_Click({ Start-Process "https://jmf-radio.pages.dev/?host=1" })
 $form.Controls.Add($btnOpen)
 
 # Status bar line
 $lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Text = "Ready. Remember: Mute browser tab if Spotify plays on A1."
+$lblStatus.Text = "Ready. OPEN SITE launches silent 3D monitor (?host=1)."
 $lblStatus.Font = $fontStat
 $lblStatus.ForeColor = $fgMuted
 $lblStatus.Location = New-Object System.Drawing.Point(20, 404)
