@@ -548,9 +548,26 @@ export class AudioEngine {
     if (this.deckStates[deck]) this.deckStates[deck].isPlaying = false;
   }
 
+  clearLiveFade() {
+    if (this.liveFadeTimer) {
+      clearTimeout(this.liveFadeTimer);
+      this.liveFadeTimer = null;
+    }
+    if (this.liveFadeRaf) {
+      cancelAnimationFrame(this.liveFadeRaf);
+      this.liveFadeRaf = null;
+    }
+  }
+
   enterLiveMode() {
     if (!this.liveInfo?.active) return false;
+    this.clearLiveFade();
     this.userDisabledLive = false;
+
+    const prevDeck = this.activeDeck;
+    const prevAudio = prevDeck === 'A' ? this.audioA : this.audioB;
+    const shouldCrossfade = Boolean(this.audioContext && prevAudio && !prevAudio.paused && !this.isListeningLive);
+
     this.isListeningLive = true;
     this.isCrossfading = false;
     this.isTransitionTriggered = false;
@@ -558,30 +575,80 @@ export class AudioEngine {
     this.restoreDeckAfterAutoMix('A');
     this.restoreDeckAfterAutoMix('B');
 
-    // Hard-stop and unload BOTH decks so AutoDJ can never bleed underneath LIVE
-    this.stopAndClearDeck('A');
-    this.stopAndClearDeck('B');
-    this.activeDeck = 'A';
-    this.setCrossfader(0);
-    this.applyRawChannelGain('A', this.userChannelGain.A ?? 1.0);
-    this.applyRawChannelGain('B', 0);
+    const liveDeck = shouldCrossfade ? (prevDeck === 'A' ? 'B' : 'A') : 'A';
+    const otherDeck = liveDeck === 'A' ? 'B' : 'A';
+    const liveAudio = liveDeck === 'A' ? this.audioA : this.audioB;
 
-    const activeAudio = this.audioA;
-    this.loadedTrackIds.A = '__LIVE__';
-    activeAudio.preload = 'none';
-    activeAudio.src = this.apiUrl(`/api/live?t=${Date.now()}`);
-    activeAudio.playbackRate = 1.0;
+    if (shouldCrossfade) {
+      // Clear only the incoming deck while prevDeck smoothly fades out over 2.2s
+      this.stopAndClearDeck(liveDeck);
+    } else {
+      // Fresh start — hard-stop both decks first
+      this.stopAndClearDeck('A');
+      this.stopAndClearDeck('B');
+      this.setCrossfader(0);
+      this.applyRawChannelGain('B', 0);
+    }
+
+    this.activeDeck = liveDeck;
+    const targetGain = this.userChannelGain[liveDeck] ?? 1.0;
+    this.loadedTrackIds[liveDeck] = '__LIVE__';
+    liveAudio.preload = 'none';
+    liveAudio.src = this.apiUrl(`/api/live?t=${Date.now()}`);
+    liveAudio.playbackRate = 1.0;
 
     if (this.audioContext && this.audioContext.state === 'suspended') {
       this.audioContext.resume().catch(() => {});
     }
-    activeAudio.play().then(() => {
-      if (!this.isListeningLive || this.loadedTrackIds.A !== '__LIVE__') {
-        try { activeAudio.pause(); } catch (_) {}
+
+    // Smooth Web Audio crossfade (2.2s) between AutoDJ and LIVE stream
+    const startMs = performance.now();
+    const fadeMs = shouldCrossfade ? 2200 : 800;
+    const startCf = this.crossfadeProgress;
+    const endCf = liveDeck === 'A' ? 0 : 1;
+    const startPrevGain = shouldCrossfade ? (this.liveMixerState[prevDeck]?.chGain ?? 1.0) : 0;
+
+    this.applyRawChannelGain(liveDeck, 0.001);
+
+    const stepFade = () => {
+      if (!this.isListeningLive || this.loadedTrackIds[liveDeck] !== '__LIVE__') return;
+      const p = Math.min(1, (performance.now() - startMs) / fadeMs);
+      this.setCrossfader(startCf + (endCf - startCf) * p);
+      this.applyRawChannelGain(liveDeck, Math.max(0.001, targetGain * p));
+      if (shouldCrossfade) {
+        this.applyRawChannelGain(prevDeck, Math.max(0, startPrevGain * (1 - p)));
+      }
+      if (p < 1) {
+        this.liveFadeRaf = requestAnimationFrame(stepFade);
+      } else {
+        this.liveFadeRaf = null;
+        if (shouldCrossfade) {
+          this.stopAndClearDeck(otherDeck);
+        }
+        this.applyRawChannelGain(otherDeck, 0);
+        this.applyRawChannelGain(liveDeck, targetGain);
+      }
+    };
+    this.liveFadeRaf = requestAnimationFrame(stepFade);
+
+    // Safety guarantee: old deck is always completely unloaded after the fade
+    if (shouldCrossfade) {
+      this.liveFadeTimer = setTimeout(() => {
+        this.liveFadeTimer = null;
+        if (this.isListeningLive && this.activeDeck === liveDeck) {
+          this.stopAndClearDeck(otherDeck);
+          this.applyRawChannelGain(otherDeck, 0);
+        }
+      }, fadeMs + 250);
+    }
+
+    liveAudio.play().then(() => {
+      if (!this.isListeningLive || this.loadedTrackIds[liveDeck] !== '__LIVE__') {
+        try { liveAudio.pause(); } catch (_) {}
         return;
       }
       this.isPlaying = true;
-      this.deckStates.A.isPlaying = true;
+      this.deckStates[liveDeck].isPlaying = true;
       this.pushPresence(true);
     }).catch((err) => {
       console.warn('Live playback prevented:', err);
@@ -610,18 +677,48 @@ export class AudioEngine {
 
   exitLiveMode(manual = false) {
     if (!this.isListeningLive) return;
+    this.clearLiveFade();
     this.isListeningLive = false;
     if (manual) this.userDisabledLive = true;
-    this.stopAndClearDeck('A');
-    this.stopAndClearDeck('B');
-    this.activeDeck = 'A';
-    this.setCrossfader(0);
-    this.applyRawChannelGain('A', this.userChannelGain.A ?? 1.0);
-    this.applyRawChannelGain('B', this.userChannelGain.B ?? 1.0);
+
+    const liveDeck = this.activeDeck;
+    const liveAudio = liveDeck === 'A' ? this.audioA : this.audioB;
+    const canFadeOut = Boolean(this.audioContext && liveAudio && !liveAudio.paused);
+
     if (this.onLiveStateChange) {
       this.onLiveStateChange(this.liveInfo, false);
     }
-    this.fetchInitialData().catch(() => {});
+
+    const finishReturnToAutoDj = () => {
+      this.clearLiveFade();
+      this.stopAndClearDeck('A');
+      this.stopAndClearDeck('B');
+      this.activeDeck = 'A';
+      this.setCrossfader(0);
+      this.applyRawChannelGain('A', this.userChannelGain.A ?? 1.0);
+      this.applyRawChannelGain('B', this.userChannelGain.B ?? 1.0);
+      this.fetchInitialData().catch(() => {});
+    };
+
+    if (!canFadeOut) {
+      finishReturnToAutoDj();
+      return;
+    }
+
+    const startMs = performance.now();
+    const fadeMs = 1500;
+    const startGain = this.liveMixerState[liveDeck]?.chGain ?? 1.0;
+    const stepOut = () => {
+      if (this.isListeningLive) return;
+      const p = Math.min(1, (performance.now() - startMs) / fadeMs);
+      this.applyRawChannelGain(liveDeck, Math.max(0, startGain * (1 - p)));
+      if (p < 1) {
+        this.liveFadeRaf = requestAnimationFrame(stepOut);
+      } else {
+        finishReturnToAutoDj();
+      }
+    };
+    this.liveFadeRaf = requestAnimationFrame(stepOut);
   }
 
   toggleLiveMode() {
