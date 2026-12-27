@@ -10,8 +10,9 @@ Last updated: 2026-12-27
 - **Backup on device**: `~/jmf-radio-backup-20261223.tar.gz`.
 - **PM2 services**:
   - `jmf-radio` (id `3`) — main app serving port `3000`.
-  - `jmf-tunnel` (id `4`) — stopped.
+  - `jmf-tunnel` (id `4`) — `online` (`cloudflared` quick tunnel → `http://127.0.0.1:3000`; URL changes on restart, current: `https://binding-python-dawn-lab.trycloudflare.com`).
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `h96-monitor`, `pm2-logrotate`.
+- **Cloudflare Pages (public frontend)**: `https://jmf-radio.pages.dev` (free plan, auto-deploy from `ALEVOLDON/jmf-radio` `main`, build `npm run build` → `dist`, env `VITE_API_BASE_URL=https://binding-python-dawn-lab.trycloudflare.com`, commit `d8e9f0b`, entry `index-C7nOKz1M.js`). Note: Google Cloud Starter Tier was unavailable for `alevoldon@gmail.com` and disallowed root `Dockerfile`, so Cloudflare Pages was chosen ($0, no card, unlimited bandwidth).
 - **Last deployed bundle**: `index-C5H43D0y.js` + `three-COrobF72.js` (2026-12-27, commit `089bce9`).
 
 ## Architecture Facts Verified from Source
