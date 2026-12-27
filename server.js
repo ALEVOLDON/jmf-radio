@@ -283,6 +283,26 @@ function serializeTrack(track) {
   };
 }
 
+function bpmDistance(a, b) {
+  const bpmA = Number(a) || 128;
+  const bpmB = Number(b) || 128;
+  return Math.min(
+    Math.abs(bpmA - bpmB),
+    Math.abs(bpmA * 2 - bpmB),
+    Math.abs(bpmA / 2 - bpmB)
+  );
+}
+
+function getRecentHistoryIds(limit = 8) {
+  const ids = new Set();
+  for (let i = 0; i < Math.min(limit, history.length); i++) {
+    if (history[i]?.id !== undefined && history[i]?.id !== null) {
+      ids.add(history[i].id);
+    }
+  }
+  return ids;
+}
+
 function buildStatusPayload() {
   if (playlist.length === 0) {
     return { isPlaying: false, totalTracks: 0, activeGenre: activeGenreFilter, track: null, currentTrack: null, queue: [], history };
@@ -292,24 +312,47 @@ function buildStatusPayload() {
   const elapsed = Math.min(trackDuration, (Date.now() - trackStartTime) / 1000);
 
   const filtered = getFilteredIndices(activeGenreFilter);
-  const curPos = filtered.indexOf(currentIndex);
-  const startPos = curPos === -1 ? 0 : curPos;
+  const recentIds = getRecentHistoryIds(8);
+  const used = new Set([currentIndex]);
   const queue = [];
-  const queueCount = Math.min(6, filtered.length);
+  const queueCount = Math.min(6, Math.max(0, filtered.length - 1));
+  let anchorBpm = current?.bpm || 128;
 
-  for (let i = 1; i <= queueCount; i++) {
-    const qIdx = filtered[(startPos + i) % filtered.length];
-    if (playlist[qIdx]) {
-      queue.push({
-        id: playlist[qIdx].id,
-        title: playlist[qIdx].title,
-        artist: playlist[qIdx].artist,
-        duration: playlist[qIdx].duration || 180,
-        bpm: playlist[qIdx].bpm || 128,
-        genre: playlist[qIdx].genre || null,
-        streamToken: signStreamToken(playlist[qIdx].id)
-      });
+  for (let step = 0; step < queueCount; step++) {
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (const idx of filtered) {
+      if (used.has(idx)) continue;
+      if (recentIds.has(playlist[idx]?.id)) continue;
+      const d = bpmDistance(playlist[idx]?.bpm, anchorBpm);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = idx;
+      }
     }
+    // Fallback if genre bucket is smaller than queue + history window
+    if (bestIdx === -1) {
+      for (const idx of filtered) {
+        if (used.has(idx)) continue;
+        const d = bpmDistance(playlist[idx]?.bpm, anchorBpm);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = idx;
+        }
+      }
+    }
+    if (bestIdx === -1 || !playlist[bestIdx]) break;
+    used.add(bestIdx);
+    anchorBpm = playlist[bestIdx].bpm || anchorBpm;
+    queue.push({
+      id: playlist[bestIdx].id,
+      title: playlist[bestIdx].title,
+      artist: playlist[bestIdx].artist,
+      duration: playlist[bestIdx].duration || 180,
+      bpm: playlist[bestIdx].bpm || 128,
+      genre: playlist[bestIdx].genre || null,
+      streamToken: signStreamToken(playlist[bestIdx].id)
+    });
   }
 
   const trackObj = serializeTrack(current);
@@ -592,11 +635,22 @@ function getFilteredIndices(genreId = activeGenreFilter) {
 
 function getNextFilteredIndex() {
   const filtered = getFilteredIndices(activeGenreFilter);
-  const currentPos = filtered.indexOf(currentIndex);
-  if (currentPos !== -1 && currentPos < filtered.length - 1) {
-    return filtered[currentPos + 1];
+  if (filtered.length <= 1) return filtered[0] ?? 0;
+
+  const currentBpm = playlist[currentIndex]?.bpm || 128;
+  const recentIds = getRecentHistoryIds(8);
+  let candidates = filtered.filter((idx) => idx !== currentIndex && !recentIds.has(playlist[idx]?.id));
+  if (candidates.length === 0) {
+    candidates = filtered.filter((idx) => idx !== currentIndex);
   }
-  return filtered[Math.floor(Math.random() * filtered.length)];
+  if (candidates.length === 0) return filtered[0];
+
+  // Rank candidates by BPM closeness (including half/double-time) and pick randomly from top 5
+  const ranked = candidates
+    .map((idx) => ({ idx, dist: bpmDistance(playlist[idx]?.bpm, currentBpm) }))
+    .sort((a, b) => a.dist - b.dist);
+  const poolSize = Math.min(5, ranked.length);
+  return ranked[Math.floor(Math.random() * poolSize)].idx;
 }
 
 async function playTrack(index) {
@@ -622,6 +676,7 @@ async function playTrack(index) {
   console.log(`   ⏱️ Duration: ${Math.floor(trackDuration / 60)}:${Math.floor(trackDuration % 60).toString().padStart(2, '0')} | ${current.bpm || 128} BPM`);
 
   history.unshift({
+    id: current.id,
     title: current.title,
     artist: current.artist,
     genre: current.genre,

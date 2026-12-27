@@ -279,6 +279,18 @@ export class UIController {
         if (this.deckALoop4) this.deckALoop4.classList.remove('active');
       });
     }
+    if (this.deckASync) {
+      this.deckASync.addEventListener('click', () => {
+        if (this.deckASync.classList.contains('active')) {
+          this.audioEngine.setPitch('A', 0, { isAutoSync: false });
+          this.deckASync.classList.remove('active');
+        } else {
+          const result = this.audioEngine.syncDeckTo('A', 'B', { isAutoSync: false });
+          this.deckASync.classList.toggle('active', Boolean(result.synced));
+          if (this.deckBSync) this.deckBSync.classList.remove('active');
+        }
+      });
+    }
     // FX A Type and Toggle
     const deckAFxType = document.getElementById('deck-a-fx-type');
     if (deckAFxType) {
@@ -354,6 +366,34 @@ export class UIController {
         if (this.deckBLoop4) this.deckBLoop4.classList.remove('active');
       });
     }
+    if (this.deckBSync) {
+      this.deckBSync.addEventListener('click', () => {
+        if (this.deckBSync.classList.contains('active')) {
+          this.audioEngine.setPitch('B', 0, { isAutoSync: false });
+          this.deckBSync.classList.remove('active');
+        } else {
+          const result = this.audioEngine.syncDeckTo('B', 'A', { isAutoSync: false });
+          this.deckBSync.classList.toggle('active', Boolean(result.synced));
+          if (this.deckASync) this.deckASync.classList.remove('active');
+        }
+      });
+    }
+
+    // Keep deck pitch slider & LCD readout synced when AudioEngine auto-matches tempo
+    this.audioEngine.onPitchChange = (deck, pct, isAutoSync) => {
+      const pitchText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      if (deck === 'A') {
+        if (this.deckAPitch) this.deckAPitch.value = pct;
+        if (this.deckAPitchVal) this.deckAPitchVal.textContent = pitchText;
+        if (this.deckAJogPitch) this.deckAJogPitch.textContent = `${pct.toFixed(1)}%`;
+        if (isAutoSync && this.deckASync) this.deckASync.classList.toggle('active', Math.abs(pct) >= 0.1);
+      } else {
+        if (this.deckBPitch) this.deckBPitch.value = pct;
+        if (this.deckBPitchVal) this.deckBPitchVal.textContent = pitchText;
+        if (this.deckBJogPitch) this.deckBJogPitch.textContent = `${pct.toFixed(1)}%`;
+        if (isAutoSync && this.deckBSync) this.deckBSync.classList.toggle('active', Math.abs(pct) >= 0.1);
+      }
+    };
 
     // FX B Type and Toggle
     const deckBFxType = document.getElementById('deck-b-fx-type');

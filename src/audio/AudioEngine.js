@@ -44,9 +44,17 @@ export class AudioEngine {
 
     // Deck Control States & Real BPM Tracking
     this.deckStates = {
-      A: { isPlaying: false, cueTime: 0, pitch: 1.0, bpm: 128.0, detectedBpm: 128.0, loopActive: false, loopBeats: 0, loopStart: 0, loopEnd: 0 },
-      B: { isPlaying: false, cueTime: 0, pitch: 1.0, bpm: 126.0, detectedBpm: 126.0, loopActive: false, loopBeats: 0, loopStart: 0, loopEnd: 0 }
+      A: { isPlaying: false, cueTime: 0, pitch: 1.0, bpm: 128.0, detectedBpm: 128.0, loopActive: false, loopBeats: 0, loopStart: 0, loopEnd: 0, autoSynced: false },
+      B: { isPlaying: false, cueTime: 0, pitch: 1.0, bpm: 126.0, detectedBpm: 126.0, loopActive: false, loopBeats: 0, loopStart: 0, loopEnd: 0, autoSynced: false }
     };
+
+    // Remember user's base EQ gains so DJ bass-swap restores them cleanly after crossfade
+    this.userEq = {
+      A: { low: 0, mid: 0, high: 0 },
+      B: { low: 0, mid: 0, high: 0 }
+    };
+    this.lastAnalysisFrameMs = performance.now();
+    this.onPitchChange = null;
 
     // Hardware FX Engine States (Disabled by default — clean bypass)
     this.fxStates = {
@@ -742,7 +750,18 @@ export class AudioEngine {
   }
 
   // --- 🎛️ Hardware Mixer Controls ---
+  applyRawEqLow(deck, gainDb, timeConstant = 0.04) {
+    if (!this.audioContext) return;
+    const node = deck === 'A' ? this.eqLowA : this.eqLowB;
+    if (node) {
+      node.gain.setTargetAtTime(gainDb, this.audioContext.currentTime, timeConstant);
+    }
+  }
+
   setEQ(deck, band, gainDb) {
+    if (this.userEq[deck] && band in this.userEq[deck]) {
+      this.userEq[deck][band] = gainDb;
+    }
     if (!this.audioContext) return;
     const now = this.audioContext.currentTime;
     let node = null;
@@ -947,11 +966,60 @@ export class AudioEngine {
     return this.deckStates[deck].isPlaying;
   }
 
-  setPitch(deck, percent) {
-    const rate = 1.0 + (percent / 100);
+  setPitch(deck, percent, options = {}) {
+    const { isAutoSync = false } = options;
+    const clampedPct = Math.max(-8, Math.min(8, Number(percent) || 0));
+    const rate = 1.0 + (clampedPct / 100);
     const audio = deck === 'A' ? this.audioA : this.audioB;
-    audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
-    this.deckStates[deck].pitch = rate;
+    if (audio) audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
+    if (this.deckStates[deck]) {
+      this.deckStates[deck].pitch = rate;
+      this.deckStates[deck].autoSynced = isAutoSync;
+    }
+    if (this.onPitchChange) {
+      this.onPitchChange(deck, clampedPct, isAutoSync);
+    }
+    return clampedPct;
+  }
+
+  getEffectiveBpm(deck) {
+    const state = this.deckStates[deck];
+    if (!state) return 128;
+    const base = state.detectedBpm || state.bpm || 128;
+    return base * (state.pitch || 1.0);
+  }
+
+  // Match targetDeck's tempo to sourceDeck within ±8% (supports half/double-time)
+  syncDeckTo(targetDeck, sourceDeck, options = {}) {
+    const { isAutoSync = false } = options;
+    const sourceBpm = this.getEffectiveBpm(sourceDeck);
+    const targetBase = this.deckStates[targetDeck]?.bpm || this.deckStates[targetDeck]?.detectedBpm || 128;
+    if (!Number.isFinite(sourceBpm) || !Number.isFinite(targetBase) || targetBase <= 0) {
+      return { synced: false, appliedPitch: 0, withinRange: false };
+    }
+
+    const candidates = [targetBase, targetBase * 2, targetBase / 2];
+    let effectiveTargetBase = targetBase;
+    let bestDiff = Infinity;
+    for (const c of candidates) {
+      const diff = Math.abs(sourceBpm - c);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        effectiveTargetBase = c;
+      }
+    }
+
+    const rawPct = ((sourceBpm / effectiveTargetBase) - 1) * 100;
+    const withinRange = Math.abs(rawPct) <= 8.0;
+    const appliedPitch = this.setPitch(targetDeck, Math.round(rawPct * 10) / 10, { isAutoSync });
+    return {
+      synced: true,
+      appliedPitch,
+      sourceBpm,
+      targetBaseBpm: targetBase,
+      resultingBpm: effectiveTargetBase * (1 + appliedPitch / 100),
+      withinRange
+    };
   }
 
   toggleAutoDj() {
@@ -1043,9 +1111,27 @@ export class AudioEngine {
     this.crossfadeStartTime = performance.now();
     this.activeCrossfadeDuration = this.crossfadeDuration;
 
-    // Start playback on incoming standby deck (preserves pre-buffered audio if already loaded)
-    this.loadDeck(incomingDeck, this.nextTrack, 0, true);
+    // Load incoming standby deck (preserves pre-buffered audio if already loaded)
+    this.loadDeck(incomingDeck, this.nextTrack, 0, false);
     this.analyzeTrackBpm(this.nextTrack, incomingDeck);
+
+    // Tempo-match incoming deck automatically in DJ MIX mode when within ±8%
+    if (this.mixMode === 'dj') {
+      const sourceBpm = this.getEffectiveBpm(this.activeDeck);
+      const targetBase = this.deckStates[incomingDeck]?.bpm || 128;
+      const bestBase = [targetBase, targetBase * 2, targetBase / 2]
+        .sort((a, b) => Math.abs(sourceBpm - a) - Math.abs(sourceBpm - b))[0];
+      const rawPct = bestBase > 0 ? ((sourceBpm / bestBase) - 1) * 100 : 999;
+      if (Math.abs(rawPct) <= 8.0) {
+        this.syncDeckTo(incomingDeck, this.activeDeck, { isAutoSync: true });
+      } else {
+        this.setPitch(incomingDeck, 0, { isAutoSync: false });
+      }
+      // Pre-cut incoming LOW EQ so two kick drums don't clash when the track enters
+      this.applyRawEqLow(incomingDeck, -18, 0.01);
+    }
+
+    this.loadDeck(incomingDeck, this.nextTrack, 0, true);
 
     if (this.onTransition && this.mixMode === 'dj') {
       this.onTransition(true, this.activeDeck, incomingDeck, this.nextTrack);
@@ -1350,25 +1436,39 @@ export class AudioEngine {
       this.triggerDJCrossfade({ silentAuth: true });
     }
 
-    // Crossfade Curve (bass-swap filter sweep in DJ mode, clean equal-power overlap in RADIO mode)
+    // Crossfade Curve: real club LOW-EQ bass swap in DJ mode, clean equal-power overlap in RADIO mode
+    const frameNow = performance.now();
+    const frameDt = Math.min(0.25, Math.max(0, (frameNow - (this.lastAnalysisFrameMs || frameNow)) / 1000));
+    this.lastAnalysisFrameMs = frameNow;
+
     if (this.isCrossfading && this.audioContext) {
-      const now = performance.now();
-      const elapsedCrossfade = (now - this.crossfadeStartTime) / 1000;
+      const elapsedCrossfade = (frameNow - this.crossfadeStartTime) / 1000;
       const cfDur = this.activeCrossfadeDuration || this.crossfadeDuration || 3.0;
       const progress = Math.min(1.0, elapsedCrossfade / cfDur);
+      const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-      if (this.activeDeck === 'A') {
+      const outgoingDeck = this.activeDeck;
+      const incomingDeck = outgoingDeck === 'A' ? 'B' : 'A';
+
+      if (outgoingDeck === 'A') {
         this.setCrossfader(progress);
-        if (this.mixMode === 'dj') {
-          this.setFilterSweep('A', 0.5 - 0.4 * progress);
-          this.setFilterSweep('B', 0.1 + 0.4 * progress);
-        }
       } else {
         this.setCrossfader(1.0 - progress);
-        if (this.mixMode === 'dj') {
-          this.setFilterSweep('B', 0.5 - 0.4 * progress);
-          this.setFilterSweep('A', 0.1 + 0.4 * progress);
-        }
+      }
+
+      if (this.mixMode === 'dj') {
+        // Real bass swap: cut outgoing LOW (0.25..0.55) while bringing incoming LOW up (0.45..0.72)
+        const baseOutLow = this.userEq[outgoingDeck]?.low ?? 0;
+        const baseInLow = this.userEq[incomingDeck]?.low ?? 0;
+        const outCut = clamp01((progress - 0.25) / 0.30);
+        const inBring = clamp01((progress - 0.45) / 0.27);
+        this.applyRawEqLow(outgoingDeck, baseOutLow + (-18 - baseOutLow) * outCut, 0.04);
+        this.applyRawEqLow(incomingDeck, -18 + (baseInLow - -18) * inBring, 0.04);
+
+        // Gentle LPF softening only in the tail of the outgoing track
+        const tailCut = clamp01((progress - 0.65) / 0.35);
+        this.setFilterSweep(outgoingDeck, 0.5 - 0.22 * tailCut);
+        this.setFilterSweep(incomingDeck, 0.5);
       }
 
       if (progress >= 1.0) {
@@ -1382,12 +1482,18 @@ export class AudioEngine {
         oldAudio.pause();
         oldAudio.currentTime = 0;
         this.deckStates[previousDeck].isPlaying = false;
+        if (this.deckStates[previousDeck].autoSynced) {
+          this.setPitch(previousDeck, 0, { isAutoSync: false });
+        }
 
         this.activeDeck = newActiveDeck;
         this.currentTrack = this.nextTrack;
         this.isTransitionTriggered = false;
         this.setFilterSweep('A', 0.5);
         this.setFilterSweep('B', 0.5);
+        // Restore both decks' LOW EQ back to user's base preset/knob values
+        this.applyRawEqLow('A', this.userEq.A.low, 0.06);
+        this.applyRawEqLow('B', this.userEq.B.low, 0.06);
 
         // Advance locally immediately and start preloading the next queued track
         this.advanceLocalQueue(playedTrack);
@@ -1406,6 +1512,17 @@ export class AudioEngine {
         } else if ((this.queue || []).length <= 2) {
           this.checkConnection().catch(() => {});
         }
+      }
+    } else if (this.autoDjEnabled && this.deckStates[this.activeDeck]?.autoSynced) {
+      // Gently glide an auto-synced active deck's pitch back toward 0% over time
+      const state = this.deckStates[this.activeDeck];
+      const currentPct = (state.pitch - 1.0) * 100;
+      if (Math.abs(currentPct) <= 0.1) {
+        this.setPitch(this.activeDeck, 0, { isAutoSync: false });
+      } else {
+        const step = Math.min(Math.abs(currentPct), 0.35 * frameDt);
+        const nextPct = currentPct > 0 ? currentPct - step : currentPct + step;
+        this.setPitch(this.activeDeck, nextPct, { isAutoSync: true });
       }
     }
 
