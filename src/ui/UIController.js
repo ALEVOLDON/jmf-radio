@@ -409,10 +409,17 @@ export class UIController {
     }
 
     // --- Faders ---
+    this.isFaderDragging = { A: false, B: false };
     if (this.faderCh1) {
+      this.faderCh1.addEventListener('pointerdown', () => { this.isFaderDragging.A = true; });
+      this.faderCh1.addEventListener('pointerup', () => { this.isFaderDragging.A = false; });
+      this.faderCh1.addEventListener('pointercancel', () => { this.isFaderDragging.A = false; });
       this.faderCh1.addEventListener('input', (e) => this.audioEngine.setChannelGain('A', parseFloat(e.target.value)));
     }
     if (this.faderCh2) {
+      this.faderCh2.addEventListener('pointerdown', () => { this.isFaderDragging.B = true; });
+      this.faderCh2.addEventListener('pointerup', () => { this.isFaderDragging.B = false; });
+      this.faderCh2.addEventListener('pointercancel', () => { this.isFaderDragging.B = false; });
       this.faderCh2.addEventListener('input', (e) => this.audioEngine.setChannelGain('B', parseFloat(e.target.value)));
     }
 
@@ -1633,12 +1640,13 @@ export class UIController {
     if (this.transitionBanner) this.transitionBanner.classList.add('hidden');
   }
 
-  onTransition(isTransitioning, fromDeck, toDeck, nextTrack) {
+  onTransition(isTransitioning, fromDeck, toDeck, nextTrack, mixStyle = null) {
     if (this.transitionTimer) clearTimeout(this.transitionTimer);
 
     if (isTransitioning && nextTrack) {
       if (this.transitionText) {
-        this.transitionText.textContent = `DJ MIXING: DECK ${fromDeck} ➔ DECK ${toDeck} ("${nextTrack.title.substring(0, 24)}...")`;
+        const styleTag = mixStyle ? ` [${mixStyle}]` : '';
+        this.transitionText.textContent = `DJ MIXING${styleTag}: DECK ${fromDeck} ➔ DECK ${toDeck} ("${nextTrack.title.substring(0, 22)}...")`;
       }
       if (this.transitionBanner) this.transitionBanner.classList.remove('hidden');
 
@@ -1650,12 +1658,69 @@ export class UIController {
         if (this.deckAPlay) this.deckAPlay.classList.add('active-play');
       }
 
-      // Auto-hide transition banner after 3.5 seconds
+      // Auto-hide transition banner after 5.5 seconds so the mix style stays readable
       this.transitionTimer = setTimeout(() => {
         if (this.transitionBanner) this.transitionBanner.classList.add('hidden');
-      }, 3500);
+      }, 5500);
     } else {
       if (this.transitionBanner) this.transitionBanner.classList.add('hidden');
+    }
+  }
+
+  syncMixerVisuals(mixer) {
+    if (!mixer) return;
+    if (!this._deckFxValEls) {
+      this._deckFxValEls = {
+        A: document.getElementById('deck-a-fx-val'),
+        B: document.getElementById('deck-b-fx-val')
+      };
+      this._deckFxPopOpts = {
+        A: document.querySelectorAll('#deck-a-fx-popover .popover-opt'),
+        B: document.querySelectorAll('#deck-b-fx-popover .popover-opt')
+      };
+    }
+
+    for (const deck of ['A', 'B']) {
+      const m = mixer[deck];
+      if (!m) continue;
+      const lower = deck.toLowerCase();
+
+      // Rotate EQ, COLOR Filter, and FX knobs visually in real time
+      this.jogWheel.setKnobVisual(`eq-${deck}-low`, m.eqLow);
+      this.jogWheel.setKnobVisual(`eq-${deck}-mid`, m.eqMid);
+      this.jogWheel.setKnobVisual(`eq-${deck}-high`, m.eqHigh);
+      this.jogWheel.setKnobVisual(`filter-${deck}`, m.filter);
+      this.jogWheel.setKnobVisual(`fx-${lower}-lpf`, m.fxLpf);
+      this.jogWheel.setKnobVisual(`fx-${lower}-res`, m.fxRes);
+      this.jogWheel.setKnobVisual(`fx-${lower}-drywet`, m.fxDryWet);
+
+      // Move channel fader smoothly unless user is dragging it
+      const fader = deck === 'A' ? this.faderCh1 : this.faderCh2;
+      if (fader && !this.isFaderDragging?.[deck]) {
+        const clamped = Math.max(0, Math.min(1, m.chGain));
+        if (Math.abs(parseFloat(fader.value) - clamped) >= 0.01) {
+          fader.value = clamped.toFixed(2);
+        }
+      }
+
+      // Highlight active FX button & selected FX label
+      const fxBtn = deck === 'A' ? this.deckAFxToggle : this.deckBFxToggle;
+      if (fxBtn) fxBtn.classList.toggle('active', Boolean(m.fxEnabled));
+
+      const fxValEl = this._deckFxValEls[deck];
+      const nextFxLabel = String(m.fxType || 'filter').toUpperCase();
+      if (fxValEl && fxValEl.textContent !== nextFxLabel) {
+        fxValEl.textContent = nextFxLabel;
+        this._deckFxPopOpts[deck]?.forEach((o) => {
+          o.classList.toggle('active', o.getAttribute('data-fx') === m.fxType);
+        });
+      }
+
+      // Highlight active loop pads (4 / 8)
+      const loop4 = deck === 'A' ? this.deckALoop4 : this.deckBLoop4;
+      const loop8 = deck === 'A' ? this.deckALoop8 : this.deckBLoop8;
+      if (loop4) loop4.classList.toggle('active', m.loopBeats === 4);
+      if (loop8) loop8.classList.toggle('active', m.loopBeats === 8);
     }
   }
 
@@ -1734,10 +1799,13 @@ export class UIController {
     // 3. Spin CDJ Jog Platters Continuously Forward
     this.jogWheel.updateJogAngles(audioAnalysis, isPlaying, this.audioEngine.deckStates);
 
-    // 4. Crossfader Position Slider
+    // 4. Crossfader Position Slider & Live Mixer Knobs / Faders / FX / Loops
     if (this.crossfaderCap && audioAnalysis) {
       const faderPct = audioAnalysis.crossfadeProgress * 100;
       this.crossfaderCap.style.left = `${faderPct}%`;
+    }
+    if (audioAnalysis?.mixer) {
+      this.syncMixerVisuals(audioAnalysis.mixer);
     }
 
     // 5. Multi-Segment VU-Meters

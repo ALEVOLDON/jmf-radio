@@ -48,11 +48,25 @@ export class AudioEngine {
       B: { isPlaying: false, cueTime: 0, pitch: 1.0, bpm: 126.0, detectedBpm: 126.0, loopActive: false, loopBeats: 0, loopStart: 0, loopEnd: 0, autoSynced: false }
     };
 
-    // Remember user's base EQ gains so DJ bass-swap restores them cleanly after crossfade
+    // Remember user's base EQ/channel/FX settings so Auto-DJ restores them cleanly after each mix
     this.userEq = {
       A: { low: 0, mid: 0, high: 0 },
       B: { low: 0, mid: 0, high: 0 }
     };
+    this.userChannelGain = { A: 1.0, B: 1.0 };
+    this.userFxState = {
+      A: { enabled: false, type: 'filter', lpf: 0.5, res: 0.3, drywet: 0.4 },
+      B: { enabled: false, type: 'filter', lpf: 0.5, res: 0.3, drywet: 0.4 }
+    };
+    // Live visual mixer snapshot consumed by UIController so knobs/faders/FX/loops animate in real time
+    this.liveMixerState = {
+      A: { eqLow: 0, eqMid: 0, eqHigh: 0, filter: 0.5, chGain: 1.0, fxEnabled: false, fxType: 'filter', fxLpf: 0.5, fxRes: 0.3, fxDryWet: 0.4, loopBeats: 0 },
+      B: { eqLow: 0, eqMid: 0, eqHigh: 0, filter: 0.5, chGain: 1.0, fxEnabled: false, fxType: 'filter', fxLpf: 0.5, fxRes: 0.3, fxDryWet: 0.4, loopBeats: 0 }
+    };
+    this.mixStyles = ['bass_swap', 'echo_out', 'hpf_wash', 'loop_out'];
+    this.lastMixStyleIndex = -1;
+    this.currentMixStyle = 'bass_swap';
+    this.autoLoopEngagedFor = null;
     this.lastAnalysisFrameMs = performance.now();
     this.lastPitchDriftMs = 0;
     this.onPitchChange = null;
@@ -761,21 +775,30 @@ export class AudioEngine {
     }
   }
 
-  // --- 🎛️ Hardware Mixer Controls ---
-  applyRawEqLow(deck, gainDb, timeConstant = 0.04) {
-    if (!this.audioContext) return;
-    const node = deck === 'A' ? this.eqLowA : this.eqLowB;
-    if (node) {
-      node.gain.setTargetAtTime(gainDb, this.audioContext.currentTime, timeConstant);
-    }
+  getMixStyleLabel(styleId) {
+    const labels = {
+      bass_swap: 'BASS SWAP',
+      echo_out: 'ECHO OUT',
+      hpf_wash: 'HPF WASH',
+      loop_out: 'LOOP + REVERB'
+    };
+    return labels[styleId] || 'AUTO MIX';
   }
 
-  setEQ(deck, band, gainDb) {
-    if (this.userEq[deck] && band in this.userEq[deck]) {
-      this.userEq[deck][band] = gainDb;
+  pickNextMixStyle() {
+    this.lastMixStyleIndex = (this.lastMixStyleIndex + 1) % this.mixStyles.length;
+    this.currentMixStyle = this.mixStyles[this.lastMixStyleIndex];
+    return this.currentMixStyle;
+  }
+
+  // --- 🎛️ Hardware Mixer Controls ---
+  applyRawEq(deck, band, gainDb, timeConstant = 0.04) {
+    if (this.liveMixerState[deck]) {
+      if (band === 'low') this.liveMixerState[deck].eqLow = gainDb;
+      else if (band === 'mid') this.liveMixerState[deck].eqMid = gainDb;
+      else if (band === 'high') this.liveMixerState[deck].eqHigh = gainDb;
     }
     if (!this.audioContext) return;
-    const now = this.audioContext.currentTime;
     let node = null;
     if (deck === 'A') {
       if (band === 'low') node = this.eqLowA;
@@ -787,8 +810,107 @@ export class AudioEngine {
       else if (band === 'high') node = this.eqHighB;
     }
     if (node) {
-      node.gain.setTargetAtTime(gainDb, now, 0.05);
+      node.gain.setTargetAtTime(gainDb, this.audioContext.currentTime, timeConstant);
     }
+  }
+
+  applyRawEqLow(deck, gainDb, timeConstant = 0.04) {
+    this.applyRawEq(deck, 'low', gainDb, timeConstant);
+  }
+
+  applyRawFilterSweep(deck, normalizedVal, timeConstant = 0.04) {
+    const clamped = Math.max(0, Math.min(1, normalizedVal));
+    if (this.liveMixerState[deck]) this.liveMixerState[deck].filter = clamped;
+    if (!this.audioContext) return;
+    const filter = deck === 'A' ? this.filterSweepA : this.filterSweepB;
+    if (!filter) return;
+    const now = this.audioContext.currentTime;
+
+    if (clamped < 0.48) {
+      filter.type = 'lowpass';
+      const freq = 200 + Math.pow(clamped / 0.5, 2) * 21800;
+      filter.frequency.setTargetAtTime(freq, now, timeConstant);
+    } else if (clamped > 0.52) {
+      filter.type = 'highpass';
+      const freq = 20 + Math.pow((clamped - 0.5) / 0.5, 2) * 8000;
+      filter.frequency.setTargetAtTime(freq, now, timeConstant);
+    } else {
+      filter.type = 'lowpass';
+      filter.frequency.setTargetAtTime(22000, now, timeConstant);
+    }
+  }
+
+  applyRawChannelGain(deck, val) {
+    const clamped = Math.max(0, Math.min(1.5, val));
+    if (this.liveMixerState[deck]) this.liveMixerState[deck].chGain = clamped;
+    if (!this.audioContext) return;
+    const gainNode = deck === 'A' ? this.chGainA : this.chGainB;
+    if (gainNode) gainNode.gain.setTargetAtTime(clamped, this.audioContext.currentTime, 0.04);
+  }
+
+  applyAutomatedFx(deck, params = {}) {
+    const state = this.fxStates[deck];
+    const visual = this.liveMixerState[deck];
+    if (!state || !visual) return;
+
+    if (params.type && state.type !== params.type) {
+      this._applyFXTypeInternal(deck, params.type);
+      visual.fxType = params.type;
+    }
+    if (params.lpf !== undefined) {
+      this._applyFXParamInternal(deck, 'lpf', params.lpf);
+      visual.fxLpf = params.lpf;
+    }
+    if (params.res !== undefined) {
+      this._applyFXParamInternal(deck, 'res', params.res);
+      visual.fxRes = params.res;
+    }
+    if (params.drywet !== undefined) {
+      state.drywet = params.drywet;
+      visual.fxDryWet = params.drywet;
+    }
+    if (params.enabled !== undefined) {
+      state.enabled = params.enabled;
+      visual.fxEnabled = params.enabled;
+      this.updateFXDryWet(deck);
+    } else if (params.drywet !== undefined) {
+      this.updateFXDryWet(deck);
+    }
+  }
+
+  restoreDeckAfterAutoMix(deck) {
+    // Release any auto-engaged loop on this deck
+    if (this.autoLoopEngagedFor === deck) {
+      if (this.deckStates[deck]) {
+        this.deckStates[deck].loopActive = false;
+        this.deckStates[deck].loopBeats = 0;
+      }
+      if (this.liveMixerState[deck]) this.liveMixerState[deck].loopBeats = 0;
+      this.autoLoopEngagedFor = null;
+    }
+    // Restore user's EQ, filter, channel fader, and FX unit
+    const eq = this.userEq[deck] || { low: 0, mid: 0, high: 0 };
+    this.applyRawEq(deck, 'low', eq.low, 0.06);
+    this.applyRawEq(deck, 'mid', eq.mid, 0.06);
+    this.applyRawEq(deck, 'high', eq.high, 0.06);
+    this.applyRawFilterSweep(deck, 0.5, 0.06);
+    this.applyRawChannelGain(deck, this.userChannelGain[deck] ?? 1.0);
+
+    const uFx = this.userFxState[deck] || { enabled: false, type: 'filter', lpf: 0.5, res: 0.3, drywet: 0.4 };
+    this.applyAutomatedFx(deck, {
+      type: uFx.type,
+      lpf: uFx.lpf,
+      res: uFx.res,
+      drywet: uFx.drywet,
+      enabled: uFx.enabled
+    });
+  }
+
+  setEQ(deck, band, gainDb) {
+    if (this.userEq[deck] && band in this.userEq[deck]) {
+      this.userEq[deck][band] = gainDb;
+    }
+    this.applyRawEq(deck, band, gainDb, 0.05);
   }
 
   setEQPreset(preset) {
@@ -810,33 +932,17 @@ export class AudioEngine {
   }
 
   setFilterSweep(deck, normalizedVal) {
-    if (!this.audioContext) return;
-    const filter = deck === 'A' ? this.filterSweepA : this.filterSweepB;
-    if (!filter) return;
-    const now = this.audioContext.currentTime;
-
-    if (normalizedVal < 0.48) {
-      filter.type = 'lowpass';
-      const freq = 200 + Math.pow(normalizedVal / 0.5, 2) * 21800;
-      filter.frequency.setTargetAtTime(freq, now, 0.05);
-    } else if (normalizedVal > 0.52) {
-      filter.type = 'highpass';
-      const freq = 20 + Math.pow((normalizedVal - 0.5) / 0.5, 2) * 8000;
-      filter.frequency.setTargetAtTime(freq, now, 0.05);
-    } else {
-      filter.type = 'lowpass';
-      filter.frequency.setTargetAtTime(22000, now, 0.05);
-    }
+    this.applyRawFilterSweep(deck, normalizedVal, 0.05);
   }
 
   setChannelGain(deck, val) {
-    if (!this.audioContext) return;
-    const gainNode = deck === 'A' ? this.chGainA : this.chGainB;
-    if (gainNode) gainNode.gain.setValueAtTime(Math.max(0, Math.min(1.5, val)), this.audioContext.currentTime);
+    const clamped = Math.max(0, Math.min(1.5, val));
+    if (deck in this.userChannelGain) this.userChannelGain[deck] = clamped;
+    this.applyRawChannelGain(deck, clamped);
   }
 
   // --- 🎛️ Hardware FX Unit Controls ---
-  setFXType(deck, type) {
+  _applyFXTypeInternal(deck, type) {
     if (!this.fxStates[deck]) return;
     this.fxStates[deck].type = type;
     if (!this.audioContext) return;
@@ -870,28 +976,21 @@ export class AudioEngine {
     }
   }
 
-  setFXToggle(deck, enabled) {
+  _applyFXParamInternal(deck, param, normalizedVal) {
     if (!this.fxStates[deck]) return;
-    this.fxStates[deck].enabled = enabled;
-    this.updateFXDryWet(deck);
-  }
-
-  setFXParam(deck, param, normalizedVal) {
-    if (!this.audioContext || !this.fxStates[deck]) return;
-    const now = this.audioContext.currentTime;
     const state = this.fxStates[deck];
     state[param] = normalizedVal;
+    if (!this.audioContext) return;
+    const now = this.audioContext.currentTime;
 
     const delay = deck === 'A' ? this.fxDelayA : this.fxDelayB;
     const feedback = deck === 'A' ? this.fxFeedbackA : this.fxFeedbackB;
     const filter = deck === 'A' ? this.fxFilterA : this.fxFilterB;
 
     if (param === 'lpf' && filter) {
-      // Cutoff from 200 Hz to 20,000 Hz
       const freq = 200 + Math.pow(normalizedVal, 2) * 19800;
       filter.frequency.setTargetAtTime(freq, now, 0.05);
       if (state.type === 'echo' && delay) {
-        // Also modulate delay time between 0.1s and 0.8s
         const dt = 0.1 + normalizedVal * 0.7;
         delay.delayTime.setTargetAtTime(dt, now, 0.05);
       }
@@ -903,6 +1002,32 @@ export class AudioEngine {
     } else if (param === 'drywet') {
       this.updateFXDryWet(deck);
     }
+  }
+
+  setFXType(deck, type) {
+    if (!this.fxStates[deck]) return;
+    if (this.userFxState[deck]) this.userFxState[deck].type = type;
+    if (this.liveMixerState[deck]) this.liveMixerState[deck].fxType = type;
+    this._applyFXTypeInternal(deck, type);
+  }
+
+  setFXToggle(deck, enabled) {
+    if (!this.fxStates[deck]) return;
+    if (this.userFxState[deck]) this.userFxState[deck].enabled = enabled;
+    if (this.liveMixerState[deck]) this.liveMixerState[deck].fxEnabled = enabled;
+    this.fxStates[deck].enabled = enabled;
+    this.updateFXDryWet(deck);
+  }
+
+  setFXParam(deck, param, normalizedVal) {
+    if (!this.fxStates[deck]) return;
+    if (this.userFxState[deck]) this.userFxState[deck][param] = normalizedVal;
+    if (this.liveMixerState[deck]) {
+      if (param === 'lpf') this.liveMixerState[deck].fxLpf = normalizedVal;
+      else if (param === 'res') this.liveMixerState[deck].fxRes = normalizedVal;
+      else if (param === 'drywet') this.liveMixerState[deck].fxDryWet = normalizedVal;
+    }
+    this._applyFXParamInternal(deck, param, normalizedVal);
   }
 
   updateFXDryWet(deck) {
@@ -1075,14 +1200,18 @@ export class AudioEngine {
 
     if (state.loopActive && state.loopBeats === beats) {
       state.loopActive = false;
+      state.loopBeats = 0;
+      if (this.liveMixerState[deck]) this.liveMixerState[deck].loopBeats = 0;
+      if (this.autoLoopEngagedFor === deck) this.autoLoopEngagedFor = null;
       return false;
     }
 
     state.loopActive = true;
     state.loopBeats = beats;
     state.loopStart = audio.currentTime;
-    const beatDuration = 60 / (state.detectedBpm || 128);
+    const beatDuration = 60 / (state.bpm || state.detectedBpm || 128);
     state.loopEnd = state.loopStart + (beats * beatDuration);
+    if (this.liveMixerState[deck]) this.liveMixerState[deck].loopBeats = beats;
     return true;
   }
 
@@ -1152,6 +1281,8 @@ export class AudioEngine {
       }
       // Pre-cut incoming LOW EQ so two kick drums don't clash when the track enters
       this.applyRawEqLow(incomingDeck, -18, 0.01);
+      this.pickNextMixStyle();
+      this.autoLoopEngagedFor = null;
     } else {
       this.resetAutoSyncedPitch(incomingDeck);
     }
@@ -1159,7 +1290,7 @@ export class AudioEngine {
     this.loadDeck(incomingDeck, this.nextTrack, 0, true);
 
     if (this.onTransition && this.mixMode === 'dj') {
-      this.onTransition(true, this.activeDeck, incomingDeck, this.nextTrack);
+      this.onTransition(true, this.activeDeck, incomingDeck, this.nextTrack, this.getMixStyleLabel(this.currentMixStyle));
     }
   }
 
@@ -1266,10 +1397,8 @@ export class AudioEngine {
     }
     if (mode === 'radio') {
       this.resetAutoSyncedPitch();
-      this.setFilterSweep('A', 0.5);
-      this.setFilterSweep('B', 0.5);
-      this.applyRawEqLow('A', this.userEq.A.low, 0.06);
-      this.applyRawEqLow('B', this.userEq.B.low, 0.06);
+      this.restoreDeckAfterAutoMix('A');
+      this.restoreDeckAfterAutoMix('B');
     }
   }
 
@@ -1498,18 +1627,90 @@ export class AudioEngine {
       }
 
       if (this.mixMode === 'dj') {
-        // Real bass swap: cut outgoing LOW (0.25..0.55) while bringing incoming LOW up (0.45..0.72)
-        const baseOutLow = this.userEq[outgoingDeck]?.low ?? 0;
-        const baseInLow = this.userEq[incomingDeck]?.low ?? 0;
-        const outCut = clamp01((progress - 0.25) / 0.30);
-        const inBring = clamp01((progress - 0.45) / 0.27);
-        this.applyRawEqLow(outgoingDeck, baseOutLow + (-18 - baseOutLow) * outCut, 0.04);
-        this.applyRawEqLow(incomingDeck, -18 + (baseInLow - -18) * inBring, 0.04);
+        const style = this.currentMixStyle || 'bass_swap';
+        const outEq = this.userEq[outgoingDeck] || { low: 0, mid: 0, high: 0 };
+        const inEq = this.userEq[incomingDeck] || { low: 0, mid: 0, high: 0 };
+        const outGainBase = this.userChannelGain[outgoingDeck] ?? 1.0;
+        const inGainBase = this.userChannelGain[incomingDeck] ?? 1.0;
 
-        // Gentle LPF softening only in the tail of the outgoing track
-        const tailCut = clamp01((progress - 0.65) / 0.35);
-        this.setFilterSweep(outgoingDeck, 0.5 - 0.22 * tailCut);
-        this.setFilterSweep(incomingDeck, 0.5);
+        if (style === 'echo_out') {
+          // ECHO OUT: swap bass cleanly, engage ECHO tail, sweep wet up & LPF down, pull fader
+          const outLowCut = clamp01((progress - 0.18) / 0.30);
+          const inLowBring = clamp01((progress - 0.40) / 0.28);
+          this.applyRawEq(outgoingDeck, 'low', outEq.low + (-18 - outEq.low) * outLowCut, 0.04);
+          this.applyRawEq(outgoingDeck, 'mid', outEq.mid + (-6 - outEq.mid) * clamp01((progress - 0.45) / 0.45), 0.04);
+          this.applyRawEq(incomingDeck, 'low', -18 + (inEq.low - -18) * inLowBring, 0.04);
+          this.applyRawFilterSweep(incomingDeck, 0.40 + 0.10 * clamp01(progress / 0.35), 0.04);
+          this.applyRawChannelGain(incomingDeck, Math.min(inGainBase, inGainBase * (0.72 + 0.28 * clamp01(progress / 0.35))));
+          this.applyRawChannelGain(outgoingDeck, outGainBase * (1 - 0.62 * clamp01((progress - 0.58) / 0.42)));
+
+          if (progress >= 0.28) {
+            const fxRamp = clamp01((progress - 0.28) / 0.62);
+            this.applyAutomatedFx(outgoingDeck, {
+              type: 'echo',
+              enabled: true,
+              drywet: 0.12 + 0.52 * fxRamp,
+              lpf: 0.85 - 0.50 * fxRamp,
+              res: 0.35 + 0.25 * fxRamp
+            });
+          }
+        } else if (style === 'hpf_wash') {
+          // HPF WASH: sweep outgoing COLOR high-pass upward to dissolve into airy highs
+          const outLowCut = clamp01((progress - 0.15) / 0.28);
+          const inLowBring = clamp01((progress - 0.38) / 0.28);
+          this.applyRawEq(outgoingDeck, 'low', outEq.low + (-20 - outEq.low) * outLowCut, 0.04);
+          this.applyRawEq(outgoingDeck, 'high', outEq.high + 3.0 * Math.sin(progress * Math.PI), 0.04);
+          this.applyRawFilterSweep(outgoingDeck, 0.50 + 0.38 * clamp01((progress - 0.18) / 0.78), 0.04);
+          this.applyRawChannelGain(outgoingDeck, outGainBase * (1 - 0.45 * clamp01((progress - 0.65) / 0.35)));
+
+          this.applyRawEq(incomingDeck, 'low', -18 + (inEq.low - -18) * inLowBring, 0.04);
+          this.applyRawEq(incomingDeck, 'mid', inEq.mid - 3.5 * (1 - clamp01(progress / 0.50)), 0.04);
+          this.applyRawFilterSweep(incomingDeck, 0.50, 0.04);
+          this.applyRawChannelGain(incomingDeck, Math.min(inGainBase, inGainBase * (0.78 + 0.22 * clamp01(progress / 0.40))));
+        } else if (style === 'loop_out') {
+          // LOOP + REVERB OUT: engage 4-beat loop on outgoing tail + reverb + LPF fade
+          const outState = this.deckStates[outgoingDeck];
+          if (progress >= 0.25 && this.autoLoopEngagedFor === null && outState && !outState.loopActive) {
+            const outAudio = outgoingDeck === 'A' ? this.audioA : this.audioB;
+            if (outAudio && Number.isFinite(outAudio.duration) && outAudio.currentTime < outAudio.duration - 1.5) {
+              this.autoLoopEngagedFor = outgoingDeck;
+              this.toggleLoop(outgoingDeck, 4);
+            }
+          }
+          const outLowCut = clamp01((progress - 0.22) / 0.30);
+          const inLowBring = clamp01((progress - 0.42) / 0.28);
+          this.applyRawEq(outgoingDeck, 'low', outEq.low + (-18 - outEq.low) * outLowCut, 0.04);
+          this.applyRawFilterSweep(outgoingDeck, 0.50 - 0.26 * clamp01((progress - 0.42) / 0.58), 0.04);
+          this.applyRawChannelGain(outgoingDeck, outGainBase * (1 - 0.68 * clamp01((progress - 0.55) / 0.45)));
+
+          this.applyRawEq(incomingDeck, 'low', -18 + (inEq.low - -18) * inLowBring, 0.04);
+          this.applyRawFilterSweep(incomingDeck, 0.50, 0.04);
+          this.applyRawChannelGain(incomingDeck, Math.min(inGainBase, inGainBase * (0.75 + 0.25 * clamp01(progress / 0.40))));
+
+          if (progress >= 0.28) {
+            const fxRamp = clamp01((progress - 0.28) / 0.65);
+            this.applyAutomatedFx(outgoingDeck, {
+              type: 'reverb',
+              enabled: true,
+              drywet: 0.10 + 0.45 * fxRamp,
+              lpf: 0.78 - 0.38 * fxRamp,
+              res: 0.45
+            });
+          }
+        } else {
+          // BASS SWAP: classic LOW-EQ exchange + gentle MID dip + subtle tail softening
+          const outCut = clamp01((progress - 0.25) / 0.30);
+          const inBring = clamp01((progress - 0.45) / 0.27);
+          this.applyRawEq(outgoingDeck, 'low', outEq.low + (-18 - outEq.low) * outCut, 0.04);
+          this.applyRawEq(outgoingDeck, 'mid', outEq.mid + (-5 - outEq.mid) * clamp01((progress - 0.35) / 0.50), 0.04);
+          this.applyRawEq(incomingDeck, 'low', -18 + (inEq.low - -18) * inBring, 0.04);
+
+          const tailCut = clamp01((progress - 0.62) / 0.38);
+          this.applyRawFilterSweep(outgoingDeck, 0.50 - 0.22 * tailCut, 0.04);
+          this.applyRawFilterSweep(incomingDeck, 0.50, 0.04);
+          this.applyRawChannelGain(incomingDeck, Math.min(inGainBase, inGainBase * (0.68 + 0.32 * clamp01(progress / 0.40))));
+          this.applyRawChannelGain(outgoingDeck, outGainBase * (1 - 0.30 * clamp01((progress - 0.68) / 0.32)));
+        }
       }
 
       if (progress >= 1.0) {
@@ -1532,11 +1733,9 @@ export class AudioEngine {
         this.isTransitionTriggered = false;
         this.beatIntervals = [];
         this.lastBeatTime = 0;
-        this.setFilterSweep('A', 0.5);
-        this.setFilterSweep('B', 0.5);
-        // Restore both decks' LOW EQ back to user's base preset/knob values
-        this.applyRawEqLow('A', this.userEq.A.low, 0.06);
-        this.applyRawEqLow('B', this.userEq.B.low, 0.06);
+        // Restore both decks' EQ, filters, faders, FX, and auto-loops back to user settings
+        this.restoreDeckAfterAutoMix('A');
+        this.restoreDeckAfterAutoMix('B');
 
         // Advance locally immediately and start preloading the next queued track
         this.advanceLocalQueue(playedTrack);
@@ -1643,6 +1842,8 @@ export class AudioEngine {
     // Live BPM reflecting Pitch Fader multiplier
     this.analysis.bpmA = (this.deckStates.A.detectedBpm || 128) * this.deckStates.A.pitch;
     this.analysis.bpmB = (this.deckStates.B.detectedBpm || 126) * this.deckStates.B.pitch;
+    this.analysis.mixer = this.liveMixerState;
+    this.analysis.mixStyle = this.isCrossfading ? this.getMixStyleLabel(this.currentMixStyle) : null;
 
     return this.analysis;
   }

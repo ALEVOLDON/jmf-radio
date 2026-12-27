@@ -21,9 +21,9 @@ function initApp() {
         uiController.onTrackChanged(track, queue, totalTracks);
       }
     },
-    (isTransitioning, fromDeck, toDeck, nextTrack) => {
+    (isTransitioning, fromDeck, toDeck, nextTrack, mixStyle) => {
       if (uiController) {
-        uiController.onTransition(isTransitioning, fromDeck, toDeck, nextTrack);
+        uiController.onTransition(isTransitioning, fromDeck, toDeck, nextTrack, mixStyle);
       }
     }
   );

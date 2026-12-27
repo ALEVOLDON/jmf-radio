@@ -171,6 +171,7 @@ export class JogWheelController {
 
   // Real Circular Rotary Knobs Handler
   initRotaryKnobs() {
+    this.knobRegistry = new Map();
     const knobElements = document.querySelectorAll('.rotary-knob-component');
 
     knobElements.forEach(knobEl => {
@@ -182,11 +183,27 @@ export class JogWheelController {
       const capEl = knobEl.querySelector('.knob-cap');
 
       const updateKnobVisual = (val) => {
-        const pct = (val - min) / (max - min);
+        const clamped = Math.max(min, Math.min(max, val));
+        const pct = (clamped - min) / (max - min);
         const deg = -135 + (pct * 270);
         if (capEl) capEl.style.transform = `rotate(${deg}deg)`;
-        knobEl.setAttribute('data-val', val);
+        knobEl.setAttribute('data-val', clamped);
       };
+
+      if (param) {
+        if (!this.knobRegistry.has(param)) this.knobRegistry.set(param, []);
+        this.knobRegistry.get(param).push({
+          knobEl,
+          min,
+          max,
+          lastShown: currentVal,
+          syncValue: (val) => {
+            const clamped = Math.max(min, Math.min(max, val));
+            currentVal = clamped;
+            updateKnobVisual(clamped);
+          }
+        });
+      }
 
       const dispatchParam = (val) => {
         if (!this.audioEngine) return;
@@ -273,5 +290,18 @@ export class JogWheelController {
         dispatchParam(currentVal);
       });
     });
+  }
+
+  // Reflect automated DJ mixer changes on knob visuals without fighting user drag
+  setKnobVisual(param, val) {
+    if (!this.knobRegistry || !this.knobRegistry.has(param)) return;
+    if (!Number.isFinite(val)) return;
+    const entries = this.knobRegistry.get(param);
+    for (const entry of entries) {
+      if (entry.knobEl.classList.contains('is-dragging')) continue;
+      if (Math.abs((entry.lastShown ?? NaN) - val) < 0.005) continue;
+      entry.lastShown = val;
+      entry.syncValue(val);
+    }
   }
 }
