@@ -98,6 +98,10 @@ export class AudioEngine {
     this.onConnectionChange = null;
     this.consecutiveFailures = 0;
     this.heartbeatTimer = null;
+    this.userStarted = false;
+    this.streamRetries = { A: 0, B: 0 };
+    this.retryTimers = { A: null, B: null };
+    this.pendingSeekHandlers = { A: null, B: null };
 
     this.setupAudioListeners();
     this.startHeartbeat();
@@ -280,17 +284,49 @@ export class AudioEngine {
         this.skipNext();
       }
     };
+    const handleStreamError = (deck, e) => {
+      const audio = deck === 'A' ? this.audioA : this.audioB;
+      const errCode = audio?.error?.code;
+      console.warn(`Deck ${deck} audio error (code=${errCode ?? 'unknown'}):`, e);
+      this.checkConnection().catch(() => {});
+
+      // Automatically retry active deck after transient tunnel/network drops
+      if (this.userStarted && this.activeDeck === deck && !this.isCrossfading && this.currentTrack) {
+        this.scheduleDeckRetry(deck);
+      }
+    };
+    const handlePlaying = (deck) => {
+      this.streamRetries[deck] = 0;
+      if (this.retryTimers[deck]) {
+        clearTimeout(this.retryTimers[deck]);
+        this.retryTimers[deck] = null;
+      }
+    };
+
     this.audioA.addEventListener('ended', () => handleEnded('A'));
     this.audioB.addEventListener('ended', () => handleEnded('B'));
+    this.audioA.addEventListener('playing', () => handlePlaying('A'));
+    this.audioB.addEventListener('playing', () => handlePlaying('B'));
+    this.audioA.addEventListener('error', (e) => handleStreamError('A', e));
+    this.audioB.addEventListener('error', (e) => handleStreamError('B', e));
+  }
 
-    this.audioA.addEventListener('error', (e) => {
-      console.warn('Deck A audio error:', e);
-      this.checkConnection().catch(() => {});
-    });
-    this.audioB.addEventListener('error', (e) => {
-      console.warn('Deck B audio error:', e);
-      this.checkConnection().catch(() => {});
-    });
+  scheduleDeckRetry(deck) {
+    if (this.retryTimers[deck]) return;
+    if (this.streamRetries[deck] >= 4) return;
+    const attempt = ++this.streamRetries[deck];
+    const delayMs = Math.min(6000, attempt * 1500);
+    const track = deck === this.activeDeck ? this.currentTrack : this.nextTrack;
+    if (!track) return;
+
+    this.retryTimers[deck] = setTimeout(() => {
+      this.retryTimers[deck] = null;
+      if (!this.userStarted || this.activeDeck !== deck || !this.currentTrack) return;
+      const audio = deck === 'A' ? this.audioA : this.audioB;
+      const resumeAt = Number.isFinite(audio.currentTime) && audio.currentTime > 1 ? audio.currentTime : 0;
+      console.info(`Retrying Deck ${deck} stream (attempt ${attempt}) at ${resumeAt.toFixed(1)}s...`);
+      this.loadDeck(deck, this.currentTrack, resumeAt, true);
+    }, delayMs);
   }
 
   // --- 📡 Connection & Ngrok Health Management ---
@@ -329,6 +365,7 @@ export class AudioEngine {
   }
 
   async checkConnection() {
+    const wasOffline = !this.isOnline;
     try {
       const res = await this.safeFetch('/api/track', {}, 4000);
       const data = await res.json();
@@ -347,6 +384,13 @@ export class AudioEngine {
             }
             if (this.onTrackChange) {
               this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
+            }
+          } else if (this.userStarted && this.activeDeck && this.currentTrack) {
+            const activeAudio = this.activeDeck === 'A' ? this.audioA : this.audioB;
+            if ((wasOffline && activeAudio.paused) || activeAudio.error || activeAudio.networkState === 3) {
+              const resumeAt = Number.isFinite(activeAudio.currentTime) && activeAudio.currentTime > 1 ? activeAudio.currentTime : 0;
+              this.streamRetries[this.activeDeck] = 0;
+              this.loadDeck(this.activeDeck, this.currentTrack, resumeAt, true);
             }
           }
         }
@@ -374,6 +418,12 @@ export class AudioEngine {
       clearTimeout(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    ['A', 'B'].forEach((d) => {
+      if (this.retryTimers[d]) {
+        clearTimeout(this.retryTimers[d]);
+        this.retryTimers[d] = null;
+      }
+    });
     this.audioA.pause();
     this.audioB.pause();
     if (this.audioContext && this.audioContext.state !== 'closed') {
@@ -422,6 +472,7 @@ export class AudioEngine {
   }
 
   async start() {
+    this.userStarted = true;
     try {
       await this.initAudioContext();
       if (this.audioContext && this.audioContext.state === 'suspended') {
@@ -465,10 +516,15 @@ export class AudioEngine {
   loadDeck(deck, track, startTime = 0, autoPlay = true) {
     if (!track) return;
     const audio = deck === 'A' ? this.audioA : this.audioB;
+    if (this.pendingSeekHandlers[deck]) {
+      audio.removeEventListener('loadedmetadata', this.pendingSeekHandlers[deck]);
+      this.pendingSeekHandlers[deck] = null;
+    }
     audio.src = this.apiUrl(`/api/stream/${track.id}`);
     audio.playbackRate = this.deckStates[deck].pitch;
 
     const applyStartTime = () => {
+      this.pendingSeekHandlers[deck] = null;
       if (startTime > 0 && Number.isFinite(startTime)) {
         try {
           audio.currentTime = startTime;
@@ -482,6 +538,7 @@ export class AudioEngine {
       if (audio.readyState >= 1) {
         applyStartTime();
       } else {
+        this.pendingSeekHandlers[deck] = applyStartTime;
         audio.addEventListener('loadedmetadata', applyStartTime, { once: true });
       }
     }
@@ -489,11 +546,16 @@ export class AudioEngine {
     this.analyzeTrackBpm(track, deck);
 
     if (autoPlay) {
+      if (this.audioContext && this.audioContext.state === 'suspended') {
+        this.audioContext.resume().catch(() => {});
+      }
       audio.play().then(() => {
         this.deckStates[deck].isPlaying = true;
         this.isPlaying = true;
       }).catch(err => {
         console.warn(`Deck ${deck} autoplay prevented:`, err);
+        this.deckStates[deck].isPlaying = false;
+        if (this.activeDeck === deck) this.isPlaying = false;
       });
     } else {
       this.deckStates[deck].isPlaying = false;
