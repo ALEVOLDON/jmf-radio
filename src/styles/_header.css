@@ -66,6 +66,106 @@
   color: var(--deck-a-cyan);
 }
 
+/* Live Listeners & Visitors Counter Pill */
+.station-stats-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 240, 255, 0.06);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  border-radius: 14px;
+  padding: 2px 8px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #e2f8ff;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.08);
+}
+
+.station-stats-pill .stat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+}
+
+.station-stats-pill .stat-listening {
+  color: #00f0ff;
+}
+
+.station-stats-pill .stat-visits {
+  color: #a8b4c8;
+}
+
+.station-stats-pill .stat-divider {
+  width: 1px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.about-stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.about-stat-chip,
+.m-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: rgba(0, 240, 255, 0.07);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  color: #c8d6e5;
+}
+
+.about-stat-chip strong {
+  color: #00f0ff;
+  font-weight: 900;
+}
+
+.stat-live-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #00ff88;
+  box-shadow: 0 0 6px #00ff88;
+  flex-shrink: 0;
+}
+
+.m-menu-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(0, 240, 255, 0.16);
+}
+
+@media (max-width: 1180px) {
+  .station-stats-pill .stat-visits,
+  .station-stats-pill .stat-divider {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .station-stats-pill {
+    padding: 2px 6px;
+    font-size: 8px;
+    gap: 4px;
+  }
+}
+
 /* Mobile Center Pill */
 .mobile-header-center {
   display: none;

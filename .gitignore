@@ -16,6 +16,7 @@ pnpm-debug.log*
 
 # Runtime Generated Files (local paths — do NOT commit)
 genre_library_cache.json
+stats.json
 
 # Binaries & Executables
 *.exe

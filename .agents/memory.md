@@ -13,10 +13,10 @@ Last updated: 2026-12-27
   - `jmf-tunnel` (id `4`) — `online` (`cloudflared` quick tunnel → `http://127.0.0.1:3000`; URL changes on restart, current: `https://binding-python-dawn-lab.trycloudflare.com`).
   - Other unrelated services on the box: `Bot-Manager-Dashboard`, `ups-monitor`, `h96-monitor`, `pm2-logrotate`.
 - **Cloudflare Pages (public frontend)**: `https://jmf-radio.pages.dev` (free plan, auto-deploy from `ALEVOLDON/jmf-radio` `main`, build `npm run build` → `dist`, env `VITE_API_BASE_URL=https://binding-python-dawn-lab.trycloudflare.com`, commit `d8e9f0b`, entry `index-C7nOKz1M.js`). Note: Google Cloud Starter Tier was unavailable for `alevoldon@gmail.com` and disallowed root `Dockerfile`, so Cloudflare Pages was chosen ($0, no card, unlimited bandwidth).
-- **Last deployed bundle**: `index-C5H43D0y.js` + `three-COrobF72.js` (2026-12-27, commit `089bce9`).
+- **Last deployed bundle**: `index-ChSMhC1z.js` + `index-CGY7j07v.css` + `three-COrobF72.js` (2026-12-27, gapless playback + listener/visitor stats; `server.js` also deployed to box with backup `server.js.bak`).
 
 ## Architecture Facts Verified from Source
-- `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges).
+- `server.js`: zero-dependency `.env` loader, `COVER_CACHE_MAX = 200` LRU cover cache (with negative caching and `1000ms` parse timeout), 5 genre buckets (`techno`, `house`, `bass`, `lofi`, `electro`), `requireDjAuth` with `crypto.timingSafeEqual`, HTTP `206`/`416` range streaming (including suffix ranges), real duration parsing (`duration: true`, `1500ms` timeout, cached with `durationChecked`/`durationAccurate`), in-memory presence tracking (`LISTENER_TTL_MS = 40000`) + persistent `stats.json` visitor counter exposed in `/api/track`, `/api/status`, and `/api/stats`.
 - `public/sw.js`: cache name `jmf-radio-shell-v3` (max `60` entries), skips `/api/*`, `/config.js`, and `*.glb`, network-first for navigation, stale-while-revalidate for static assets.
 - `vite.config.js`: dev server port `5173`, proxies `/api` and `/public` to `http://localhost:3000`.
 - `src/scene/DJScene.js`: `ACESFilmicToneMapping` (`exposure: 0.95`), `RoomEnvironment`, half-res `UnrealBloomPass` (`0.28 / 0.40 / 0.92`) with fallback to direct render.

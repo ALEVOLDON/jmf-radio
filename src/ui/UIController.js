@@ -140,6 +140,52 @@ export class UIController {
     this.initHardwareEvents();
     this.initGenreControls();
     this.initOfflineController();
+    this.initStatsController();
+  }
+
+  formatCompactCount(value) {
+    const n = Math.max(0, Math.floor(Number(value) || 0));
+    if (n >= 1000000) return `${(n / 1000000).toFixed(n >= 10000000 ? 0 : 1)}M`;
+    if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
+    return String(n);
+  }
+
+  initStatsController() {
+    this.statsPill = document.getElementById('station-stats-pill');
+    this.statListeningEl = document.getElementById('stat-listening-count');
+    this.statVisitsEl = document.getElementById('stat-visits-count');
+    this.mStatListeningEl = document.getElementById('m-stat-listening');
+    this.mStatOnlineEl = document.getElementById('m-stat-online');
+    this.mStatVisitsEl = document.getElementById('m-stat-visits');
+    this.aboutStatListeningEl = document.getElementById('about-stat-listening');
+    this.aboutStatOnlineEl = document.getElementById('about-stat-online');
+    this.aboutStatVisitsEl = document.getElementById('about-stat-visits');
+
+    this.audioEngine.onStatsUpdate = (stats) => this.updateStatsUI(stats);
+    if (this.audioEngine.stats) {
+      this.updateStatsUI(this.audioEngine.stats);
+    }
+  }
+
+  updateStatsUI(stats) {
+    if (!stats) return;
+    const online = Math.max(0, Math.floor(Number(stats.online) || 0));
+    const listening = Math.max(0, Math.floor(Number(stats.listening) || 0));
+    const totalVisits = Math.max(0, Math.floor(Number(stats.totalVisits) || 0));
+
+    if (this.statListeningEl) this.statListeningEl.textContent = this.formatCompactCount(listening);
+    if (this.statVisitsEl) this.statVisitsEl.textContent = this.formatCompactCount(totalVisits);
+    if (this.statsPill) {
+      this.statsPill.title = `Слушают сейчас: ${listening} • На сайте: ${online} • Всего визитов: ${totalVisits}`;
+    }
+
+    if (this.mStatListeningEl) this.mStatListeningEl.textContent = String(listening);
+    if (this.mStatOnlineEl) this.mStatOnlineEl.textContent = String(online);
+    if (this.mStatVisitsEl) this.mStatVisitsEl.textContent = String(totalVisits);
+
+    if (this.aboutStatListeningEl) this.aboutStatListeningEl.textContent = String(listening);
+    if (this.aboutStatOnlineEl) this.aboutStatOnlineEl.textContent = String(online);
+    if (this.aboutStatVisitsEl) this.aboutStatVisitsEl.textContent = String(totalVisits);
   }
 
 

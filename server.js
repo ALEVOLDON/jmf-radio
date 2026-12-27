@@ -56,6 +56,13 @@ const coverCache = new Map();
 // Supported audio formats
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.wma', '.opus']);
 const CACHE_FILE = path.join(__dirname, 'genre_library_cache.json');
+const STATS_FILE = path.join(__dirname, 'stats.json');
+
+// Live presence & visitor stats configuration
+const LISTENER_TTL_MS = 40000;
+const MAX_ACTIVE_LISTENERS = 5000;
+const MAX_COUNTED_SESSIONS = 10000;
+const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
 // Genre Knowledge Base & Smart Categorization
 const GENRE_RULES = [
@@ -137,7 +144,13 @@ let isAdvancing = false;
 let isRescanning = false;
 let advancementTimer = null;
 let saveCacheDebounce = null;
+let saveStatsDebounce = null;
 let history = [];
+
+// Live listeners & persistent visitor counter
+let siteStats = { totalVisits: 0 };
+const activeListeners = new Map(); // cid -> { lastSeen, playing }
+const countedSessions = new Set(); // session cids already counted toward totalVisits
 
 // Helper: Format fallback title/artist from filename
 function parseFilename(filename) {
@@ -282,7 +295,91 @@ function buildStatusPayload() {
     track: trackObj,
     currentTrack: trackObj,
     queue,
-    history
+    history,
+    stats: getStatsSnapshot()
+  };
+}
+
+// Load / Save Persistent Visitor Stats
+function loadStats() {
+  try {
+    if (fs.existsSync(STATS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+      const visits = Number(parsed?.totalVisits);
+      siteStats = {
+        totalVisits: Number.isFinite(visits) && visits >= 0 ? Math.floor(visits) : 0
+      };
+    }
+  } catch (err) {
+    console.warn('Could not load stats file, starting fresh:', err.message);
+    siteStats = { totalVisits: 0 };
+  }
+}
+
+async function saveStats() {
+  try {
+    const tmpFile = `${STATS_FILE}.tmp`;
+    const payload = JSON.stringify({
+      totalVisits: siteStats.totalVisits,
+      updatedAt: new Date().toISOString()
+    }, null, 2);
+    await fs.promises.writeFile(tmpFile, payload, 'utf8');
+    await fs.promises.rename(tmpFile, STATS_FILE);
+  } catch (e) {
+    console.error('Error saving stats:', e.message);
+  }
+}
+
+function requestStatsSave() {
+  if (saveStatsDebounce) clearTimeout(saveStatsDebounce);
+  saveStatsDebounce = setTimeout(saveStats, 2000);
+}
+
+function pruneListeners(now = Date.now()) {
+  for (const [cid, entry] of activeListeners) {
+    if (now - entry.lastSeen > LISTENER_TTL_MS) {
+      activeListeners.delete(cid);
+    }
+  }
+}
+
+function recordPresence(req) {
+  const now = Date.now();
+  pruneListeners(now);
+
+  const rawCid = typeof req.query?.cid === 'string' ? req.query.cid.trim() : '';
+  if (!rawCid || !CLIENT_ID_RE.test(rawCid)) return;
+
+  const playing = req.query.playing === '1' || req.query.playing === 'true';
+  if (!activeListeners.has(rawCid) && activeListeners.size >= MAX_ACTIVE_LISTENERS) {
+    const oldestKey = activeListeners.keys().next().value;
+    if (oldestKey !== undefined) activeListeners.delete(oldestKey);
+  }
+  activeListeners.delete(rawCid);
+  activeListeners.set(rawCid, { lastSeen: now, playing });
+
+  if (req.query.visit === '1' && !countedSessions.has(rawCid)) {
+    if (countedSessions.size >= MAX_COUNTED_SESSIONS) {
+      const oldestSession = countedSessions.values().next().value;
+      if (oldestSession !== undefined) countedSessions.delete(oldestSession);
+    }
+    countedSessions.add(rawCid);
+    siteStats.totalVisits += 1;
+    requestStatsSave();
+  }
+}
+
+function getStatsSnapshot() {
+  const now = Date.now();
+  pruneListeners(now);
+  let listening = 0;
+  for (const entry of activeListeners.values()) {
+    if (entry.playing) listening += 1;
+  }
+  return {
+    online: activeListeners.size,
+    listening,
+    totalVisits: siteStats.totalVisits
   };
 }
 
@@ -340,14 +437,15 @@ async function getTrackMetadata(filePath, id) {
     genre: null
   };
 
-  // Check cache first for instant load
-  if (genreCache[filePath]) {
+  // Check cache first for instant load (re-parse once if older entry lacked real duration check)
+  if (genreCache[filePath] && genreCache[filePath].durationChecked) {
     Object.assign(meta, genreCache[filePath]);
     return meta;
   }
 
-  const parsePromise = musicMetadata.parseFile(filePath, { duration: false, skipCovers: true });
-  const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 500));
+  let durationAccurate = false;
+  const parsePromise = musicMetadata.parseFile(filePath, { duration: true, skipCovers: true });
+  const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500));
 
   try {
     const mm = await Promise.race([parsePromise, timeoutPromise]);
@@ -356,7 +454,10 @@ async function getTrackMetadata(filePath, id) {
     if (mm.common.album) meta.album = mm.common.album;
     if (mm.common.year) meta.year = mm.common.year;
     if (mm.common.bpm) meta.bpm = Math.round(mm.common.bpm * 10) / 10;
-    if (mm.format.duration) meta.duration = Math.round(mm.format.duration * 10) / 10;
+    if (mm.format.duration) {
+      meta.duration = Math.round(mm.format.duration * 10) / 10;
+      durationAccurate = true;
+    }
     if (mm.format.bitrate) meta.bitrate = Math.round(mm.format.bitrate / 1000);
   } catch (err) {
     if (err.message !== 'timeout') {
@@ -374,10 +475,14 @@ async function getTrackMetadata(filePath, id) {
     artist: meta.artist,
     album: meta.album,
     duration: meta.duration,
+    durationAccurate,
+    durationChecked: true,
     bpm: meta.bpm,
     genre: meta.genre
   };
 
+  meta.durationAccurate = durationAccurate;
+  meta.durationChecked = true;
   return meta;
 }
 
@@ -388,6 +493,7 @@ async function initRadio() {
   try {
     console.log(`\n🎧 [JMF Radio] Scanning music library at: ${MUSIC_DIR}`);
     loadGenreCache();
+    loadStats();
     const files = await scanDirectory(MUSIC_DIR);
     console.log(`📁 Found ${files.length} audio tracks in directory.`);
 
@@ -415,7 +521,8 @@ async function initRadio() {
         duration: cached?.duration || 180,
         bpm: cached?.bpm || g.bpm,
         genre: g,
-        loaded: !!cached
+        loaded: !!cached,
+        durationChecked: !!cached?.durationChecked
       });
     }
 
@@ -471,9 +578,9 @@ async function playTrack(index) {
   currentIndex = index;
   const current = playlist[currentIndex];
 
-  if (!current.loaded) {
+  if (!current.loaded || !current.durationChecked) {
     const fullMeta = await getTrackMetadata(current.path, current.id);
-    Object.assign(current, fullMeta, { loaded: true });
+    Object.assign(current, fullMeta, { loaded: true, durationChecked: true });
     requestCacheSave();
   }
 
@@ -576,7 +683,13 @@ app.post('/api/genre/select', requireDjAuth, async (req, res) => {
 });
 
 app.get(['/api/status', '/api/track'], (req, res) => {
+  recordPresence(req);
   res.json(buildStatusPayload());
+});
+
+app.get('/api/stats', (req, res) => {
+  recordPresence(req);
+  res.json(getStatsSnapshot());
 });
 
 app.post(['/api/skip', '/api/next'], requireDjAuth, async (req, res) => {

@@ -53,6 +53,17 @@
           <span id="station-on-air-text">ON AIR</span>
         </div>
         <h1 class="station-title">JMF <span>RADIO</span></h1>
+        <div class="station-stats-pill" id="station-stats-pill" title="Online listeners &amp; total visits">
+          <span class="stat-item stat-listening" title="Listening now">
+            <svg class="ui-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a9 9 0 0 1 18 0v12a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
+            <span id="stat-listening-count">0</span>
+          </span>
+          <span class="stat-divider"></span>
+          <span class="stat-item stat-visits" title="Total visits">
+            <svg class="ui-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span id="stat-visits-count">0</span>
+          </span>
+        </div>
       </div>
 
       <!-- Mobile Central Live Genre & Status Pill (Visible on <= 820px) -->
@@ -1148,6 +1159,21 @@
             <p class="about-hero-tagline" id="about-tagline">
               Next-generation interactive 3D cyberpunk nightclub & real-time Web Audio broadcasting platform.
             </p>
+            <div class="about-stats-bar" id="about-stats-bar">
+              <span class="about-stat-chip">
+                <span class="stat-live-dot"></span>
+                <span id="about-stat-listening-label">Listening:</span>
+                <strong id="about-stat-listening">0</strong>
+              </span>
+              <span class="about-stat-chip">
+                <span id="about-stat-online-label">On site:</span>
+                <strong id="about-stat-online">0</strong>
+              </span>
+              <span class="about-stat-chip">
+                <span id="about-stat-visits-label">Visits:</span>
+                <strong id="about-stat-visits">0</strong>
+              </span>
+            </div>
           </div>
 
           <!-- Section 1: History & Vision -->
@@ -1381,6 +1407,18 @@
       <div class="m-track-info">
         <div class="m-track-title" id="m-menu-track-title">Loading Track...</div>
         <div class="m-track-artist" id="m-menu-track-artist">JMF Live Station</div>
+      </div>
+      <div class="m-menu-stats-row" id="m-menu-stats-row">
+        <span class="m-stat-chip">
+          <span class="stat-live-dot"></span>
+          <span id="m-stat-listening">0</span> listening
+        </span>
+        <span class="m-stat-chip">
+          <span id="m-stat-online">0</span> online
+        </span>
+        <span class="m-stat-chip">
+          <span id="m-stat-visits">0</span> visits
+        </span>
       </div>
     </div>
 
