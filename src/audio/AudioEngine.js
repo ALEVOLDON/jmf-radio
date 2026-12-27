@@ -189,6 +189,13 @@ export class AudioEngine {
       .catch(() => {});
   }
 
+  getTrackStreamUrl(track) {
+    if (!track) return '';
+    const pathPart = `/api/stream/${track.id}`;
+    const token = typeof track.streamToken === 'string' && track.streamToken ? track.streamToken : '';
+    return this.apiUrl(token ? `${pathPart}?token=${encodeURIComponent(token)}` : pathPart);
+  }
+
   isDeckLoadedWith(deck, trackId) {
     if (trackId === null || trackId === undefined) return false;
     const audio = deck === 'A' ? this.audioA : this.audioB;
@@ -441,11 +448,13 @@ export class AudioEngine {
     const track = deck === this.activeDeck ? this.currentTrack : this.nextTrack;
     if (!track) return;
 
-    this.retryTimers[deck] = setTimeout(() => {
+    this.retryTimers[deck] = setTimeout(async () => {
       this.retryTimers[deck] = null;
       if (!this.userStarted || this.activeDeck !== deck || !this.currentTrack) return;
       const audio = deck === 'A' ? this.audioA : this.audioB;
       const resumeAt = Number.isFinite(audio.currentTime) && audio.currentTime > 1 ? audio.currentTime : 0;
+      await this.checkConnection().catch(() => {});
+      if (!this.userStarted || this.activeDeck !== deck || !this.currentTrack) return;
       console.info(`Retrying Deck ${deck} stream (attempt ${attempt}) at ${resumeAt.toFixed(1)}s...`);
       this.loadDeck(deck, this.currentTrack, resumeAt, true, true);
     }, delayMs);
@@ -502,6 +511,17 @@ export class AudioEngine {
 
           const serverTrackId = data.track.id;
           const serverJustBehindLocal = this.lastPlayedTrackId !== null && serverTrackId === this.lastPlayedTrackId;
+
+          // Keep signed stream tokens fresh on active/queued tracks without interrupting playback
+          if (this.currentTrack && this.currentTrack.id === serverTrackId && data.track.streamToken) {
+            this.currentTrack.streamToken = data.track.streamToken;
+          }
+          if (this.nextTrack && Array.isArray(data.queue)) {
+            const refreshedNext = data.queue.find((t) => t && t.id === this.nextTrack.id);
+            if (refreshedNext && refreshedNext.streamToken) {
+              this.nextTrack.streamToken = refreshedNext.streamToken;
+            }
+          }
 
           // Avoid desyncing displayed title while local audio plays a different track in DJ mode
           // and never yank a listener back to the track they just finished locally in RADIO mode
@@ -670,7 +690,7 @@ export class AudioEngine {
         this.pendingSeekHandlers[deck] = null;
       }
       audio.preload = 'auto';
-      audio.src = this.apiUrl(`/api/stream/${track.id}`);
+      audio.src = this.getTrackStreamUrl(track);
       this.loadedTrackIds[deck] = track.id;
     }
 

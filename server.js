@@ -152,6 +152,34 @@ let siteStats = { totalVisits: 0 };
 const activeListeners = new Map(); // cid -> { lastSeen, playing }
 const countedSessions = new Set(); // session cids already counted toward totalVisits
 
+// Ephemeral HMAC secret & TTL for signed per-track stream URLs (prevents open ID scraping)
+const STREAM_TOKEN_SECRET = process.env.STREAM_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+const STREAM_TOKEN_TTL_SEC = Math.max(300, Math.min(86400, Number(process.env.STREAM_TOKEN_TTL_SEC) || 1800));
+
+function signStreamToken(trackId) {
+  const exp = Math.floor(Date.now() / 1000) + STREAM_TOKEN_TTL_SEC;
+  const payload = `${trackId}.${exp}`;
+  const sig = crypto.createHmac('sha256', STREAM_TOKEN_SECRET).update(payload).digest('base64url').slice(0, 24);
+  return `${exp}.${sig}`;
+}
+
+function verifyStreamToken(trackId, token) {
+  if (typeof token !== 'string') return false;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0 || dotIdx === token.length - 1) return false;
+  const expStr = token.slice(0, dotIdx);
+  const providedSig = token.slice(dotIdx + 1);
+  if (!/^\d+$/.test(expStr)) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const expectedSig = crypto
+    .createHmac('sha256', STREAM_TOKEN_SECRET)
+    .update(`${trackId}.${exp}`)
+    .digest('base64url')
+    .slice(0, 24);
+  return safeKeyEquals(providedSig, expectedSig);
+}
+
 // Helper: Format fallback title/artist from filename
 function parseFilename(filename) {
   const nameWithoutExt = path.parse(filename).name;
@@ -250,7 +278,8 @@ function serializeTrack(track) {
     year: track.year ?? null,
     bitrate: track.bitrate || 192,
     hasCover: !!track.hasCover,
-    genre: track.genre || null
+    genre: track.genre || null,
+    streamToken: signStreamToken(track.id)
   };
 }
 
@@ -277,7 +306,8 @@ function buildStatusPayload() {
         artist: playlist[qIdx].artist,
         duration: playlist[qIdx].duration || 180,
         bpm: playlist[qIdx].bpm || 128,
-        genre: playlist[qIdx].genre || null
+        genre: playlist[qIdx].genre || null,
+        streamToken: signStreamToken(playlist[qIdx].id)
       });
     }
   }
@@ -789,13 +819,29 @@ async function streamAudioFile(filePath, req, res) {
   }
 }
 
-// Stream specific track by ID
+// Set anti-indexing & private cache headers on audio responses
+function setStreamPrivacyHeaders(res) {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Cache-Control', 'private, max-age=60');
+  res.setHeader('Content-Disposition', 'inline');
+}
+
+// Stream specific track by ID (requires valid short-lived HMAC token from status/queue payload)
 app.get(['/api/stream/:id', '/api/track/:id/audio'], async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const rawId = req.params.id;
+  if (!/^\d+$/.test(rawId)) {
+    return res.status(400).send('Invalid track ID');
+  }
+  const id = parseInt(rawId, 10);
+  const token = typeof req.query?.token === 'string' ? req.query.token : '';
+  if (!verifyStreamToken(id, token)) {
+    return res.status(403).send('Valid stream token required');
+  }
   const track = playlist.find(t => t.id === id);
   if (!track) {
     return res.status(404).send('Track ID not found');
   }
+  setStreamPrivacyHeaders(res);
   await streamAudioFile(track.path, req, res);
 });
 
@@ -805,6 +851,7 @@ app.get('/api/stream', async (req, res) => {
     return res.status(404).send('No tracks in playlist');
   }
   const current = playlist[currentIndex];
+  setStreamPrivacyHeaders(res);
   await streamAudioFile(current.path, req, res);
 });
 
