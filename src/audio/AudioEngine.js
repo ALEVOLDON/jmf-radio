@@ -618,7 +618,6 @@ export class AudioEngine {
 
         // Sync LIVE broadcast availability and auto-switch smoothly
         if (data.live && typeof data.live === 'object') {
-          const wasLiveActive = this.liveInfo.active;
           this.liveInfo = {
             active: Boolean(data.live.active),
             title: data.live.title || 'Live DJ Set',
@@ -636,7 +635,7 @@ export class AudioEngine {
               this.currentTrack = { ...this.currentTrack, title: this.liveInfo.title, artist: this.liveInfo.artist };
               if (this.onTrackChange) this.onTrackChange(this.currentTrack, this.queue, this.totalTracks);
             }
-          } else if (this.userStarted && this.isPlaying && !this.userDisabledLive && !wasLiveActive) {
+          } else if (this.userStarted && this.isPlaying && !this.userDisabledLive && !this.isListeningLive) {
             this.enterLiveMode();
             return true;
           }
@@ -808,6 +807,24 @@ export class AudioEngine {
       const res = await this.safeFetch(this.buildStatusUrl('/api/track'));
       const data = await res.json();
       this.applyStats(data);
+      if (data.live && typeof data.live === 'object') {
+        this.liveInfo = {
+          active: Boolean(data.live.active),
+          title: data.live.title || 'Live DJ Set',
+          artist: data.live.artist || 'JMF Live',
+          listeners: Number(data.live.listeners) || 0
+        };
+        if (this.onLiveStateChange) {
+          this.onLiveStateChange(this.liveInfo, this.isListeningLive);
+        }
+        if (this.liveInfo.active && !this.userDisabledLive) {
+          this.queue = data.queue || this.queue || [];
+          this.totalTracks = data.totalTracks || this.totalTracks;
+          this.enterLiveMode();
+          this.setConnectionState(true);
+          return;
+        }
+      }
       if (data.track) {
         this.currentTrack = data.track;
         this.queue = data.queue || [];
