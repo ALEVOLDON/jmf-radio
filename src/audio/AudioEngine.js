@@ -850,7 +850,7 @@ export class AudioEngine {
       const interval = this.isOnline ? 12000 : 7000;
       this.heartbeatTimer = setTimeout(runHeartbeat, interval);
     };
-    this.heartbeatTimer = setTimeout(runHeartbeat, 2000);
+    this.heartbeatTimer = setTimeout(runHeartbeat, 250);
   }
 
   destroy() {

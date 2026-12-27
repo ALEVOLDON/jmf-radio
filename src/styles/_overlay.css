@@ -557,4 +557,19 @@
   display: none !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .offline-banner,
+  .offline-banner-inner::before,
+  .offline-pulse-dot,
+  .offline-radar-ping,
+  .offline-radar-icon,
+  .offline-spin-icon.spinning,
+  .offline-mini-pill,
+  .online-toast,
+  .online-pulse-dot {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 

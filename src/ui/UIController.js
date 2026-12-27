@@ -1167,7 +1167,7 @@ export class UIController {
   }
 
   // ========================================================
-  // 📡 OFFLINE & NGROK STATUS BANNER CONTROLLER
+  // 📡 OFFLINE & STREAM STATUS BANNER CONTROLLER
   // ========================================================
   initOfflineController() {
     this.offlineBanner = document.getElementById('offline-banner');
@@ -1195,9 +1195,9 @@ export class UIController {
     this.offlineDict = {
       ru: {
         statusTag: 'РАДИО НЕ В СЕТИ',
-        tunnelTag: 'NGROK / СЕРВЕР ВЫКЛЮЧЕН',
+        tunnelTag: 'ЭФИР НЕДОСТУПЕН',
         heading: 'ТРАНСЛЯЦИЯ ВРЕМЕННО НЕДОСТУПНА',
-        desc: 'Хост-сервер или ngrok-туннель сейчас выключен. Вы можете осматривать 3D-клуб в режиме ожидания. Система автоматически проверяет подключение.',
+        desc: 'Сервер трансляции временно недоступен — идут технические работы или переподключение. Вы можете свободно осматривать 3D-клуб в режиме ожидания; связь проверится автоматически.',
         retryBtn: 'ПЕРЕПОДКЛЮЧИТЬСЯ',
         timerLabel: 'Повтор через:',
         ambientBtn: '3D Стендбай',
@@ -1207,13 +1207,13 @@ export class UIController {
         onAir: 'ON AIR',
         startOfflineBadge: 'СТАНЦИЯ НЕ В СЕТИ // СТЕНДБАЙ',
         startOnlineDesc: 'Нажмите "ENTER CLUB", чтобы запустить прямой эфир и погрузиться в атмосферу клуба',
-        startOfflineDesc: 'Трансляция временно оффлайн. Вы можете войти в 3D-клуб в режиме ожидания'
+        startOfflineDesc: 'Эфир временно недоступен. Вы можете войти в 3D-клуб в режиме ожидания'
       },
       en: {
         statusTag: 'STATION OFFLINE',
-        tunnelTag: 'NGROK / STREAM DISCONNECTED',
+        tunnelTag: 'STREAM DISCONNECTED',
         heading: 'RADIO BROADCAST UNAVAILABLE',
-        desc: 'The host server or ngrok tunnel is currently offline. You can explore the 3D nightclub in standby mode while we auto-reconnect.',
+        desc: 'The broadcast server is temporarily unavailable due to maintenance or reconnecting. Feel free to explore the 3D nightclub in standby mode while we reconnect automatically.',
         retryBtn: 'RETRY CONNECTION',
         timerLabel: 'Auto-reconnect in:',
         ambientBtn: '3D Venue Standby',
@@ -1223,12 +1223,14 @@ export class UIController {
         onAir: 'ON AIR',
         startOfflineBadge: 'STREAM OFFLINE // STANDBY MODE',
         startOnlineDesc: 'Click "ENTER CLUB" to activate live audio stream and start the DJ session',
-        startOfflineDesc: 'Broadcast is currently offline. You can enter the 3D nightclub in standby mode'
+        startOfflineDesc: 'Broadcast is temporarily unavailable. You can enter the 3D nightclub in standby mode'
       }
     };
 
-    this.offlineLang = localStorage.getItem('jmf_ui_lang') || 'en';
+    const browserLang = (typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language || '')) ? 'ru' : 'en';
+    this.offlineLang = localStorage.getItem('jmf_ui_lang') || browserLang;
     this.isOfflineMinimized = false;
+    this.isOfflineRetrying = false;
     this.offlineCountdownSec = 8;
     this.offlineCountdownInterval = null;
     this.toastTimer = null;
@@ -1341,6 +1343,8 @@ export class UIController {
   }
 
   async triggerManualRetry() {
+    if (this.isOfflineRetrying) return;
+    this.isOfflineRetrying = true;
     if (this.offlineSpinIcon) this.offlineSpinIcon.classList.add('spinning');
     this.offlineCountdownSec = 8;
     this.updateOfflineCountdownText();
@@ -1353,6 +1357,7 @@ export class UIController {
     } catch (e) {
       console.warn('Retry connection error:', e);
     } finally {
+      this.isOfflineRetrying = false;
       setTimeout(() => {
         if (this.offlineSpinIcon) this.offlineSpinIcon.classList.remove('spinning');
       }, 600);
